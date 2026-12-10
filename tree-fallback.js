@@ -11,9 +11,9 @@
     return t * t * (3 - 2 * t);
   }
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  let context, points, trunk, pixels, depth, preparing;
+  let context, points, trunk, rootTrail, pixels, depth, preparing;
   let active = false, frame = 0, progress = 0, reduced = motion.matches;
-  let yawOffset = 0, pitchOffset = 0;
+  let rootTrace = null;
   let lastAnchor, hadDetail = false;
 
   async function readTile(source) {
@@ -41,6 +41,11 @@
   function study(model, count, leafTile, groundTile) {
     const { positions, normals, colors, indices, materials, surfaceUVs } = model;
     const areas = new Float64Array(indices.length / 3);
+    const spacingScale = new Float32Array(areas.length);
+    const landmarks = [
+      [model.anchors.fruit, .40], [model.anchors.leaf, .48], [model.anchors.scar, .48],
+      [model.anchors.newGrowth, .53], [model.anchors.rootStudy, .40]
+    ].filter(([point]) => point);
     let total = 0;
     for (let face = 0; face < areas.length; face++) {
       const a = 3 * indices[3 * face], b = 3 * indices[3 * face + 1], c = 3 * indices[3 * face + 2];
@@ -49,7 +54,18 @@
       // A little extra coverage on the slender wood preserves aerial-root
       // continuity when the camera moves to within a few metres of the trunk.
       const material = materials?.[indices[3 * face]];
-      const weight = material === 0 || material === 4 ? 1.65 : 1;
+      const x = positions[a] + (ax + bx) / 3;
+      const y = positions[a + 1] + (ay + by) / 3;
+      const z = positions[a + 2] + (az + bz) / 3;
+      // Resolve the folds, scars and small fruit used in the macro shots
+      // without increasing the number of points drawn at each frame.
+      let density = 1;
+      for (const [point, radius] of landmarks) {
+        const d2 = (x - point[0]) ** 2 + (y - point[1]) ** 2 + (z - point[2]) ** 2;
+        if (d2 < radius * radius) density = Math.max(density, 1 + 4 * (1 - d2 / (radius * radius)) ** 2);
+      }
+      const weight = density * (material === 0 || material === 4 ? 1.65 : 1);
+      spacingScale[face] = 1 / Math.sqrt(density);
       total += .5 * weight * Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
       areas[face] = total;
     }
@@ -62,6 +78,7 @@
     const xyz = new Float32Array(count * 3);
     const rgb = new Uint8Array(count * 3);
     const kind = new Uint8Array(count);
+    const radii = new Float32Array(count);
     let face = 0;
     for (let j = 0; j < count; j++) {
       const destination = (j + random()) * total / count;
@@ -101,8 +118,86 @@
       }
       xyz[3 * j] = x; xyz[3 * j + 1] = y; xyz[3 * j + 2] = z;
       kind[j] = material;
+      radii[j] = spacingScale[face];
     }
-    return { xyz, rgb, kind, spacing: Math.sqrt(total / count) };
+    return { xyz, rgb, kind, radii, spacing: Math.sqrt(total / count) };
+  }
+
+  // Rasterize the thread in the same depth buffer as the tree. Sampling near
+  // the pixel also catches the gaps between splats on an overhanging branch.
+  function paintRootTrail(p, project, w, h, ratio, focal) {
+    const path = rootTrail?.points;
+    const amount = smoothstep(1.47,1.66,p) * (1-smoothstep(2.17,2.38,p));
+    if (!path || path.length < 2 || amount <= 0) return;
+    const selected = rootTrace !== null;
+    const head = selected ? rootTrace : 0;
+    const tipIndex = head*(path.length-1);
+    const opacity = new Map();
+    const stroke = ratio * (selected ? 1.17 : .90);
+    const radius = 2.8*stroke;
+    function deposit(col, row, inverseZ, light) {
+      if (light < .012) return;
+      const pixel = row*w+col;
+      let front = depth[pixel];
+      if (col > 0) front = Math.max(front,depth[pixel-1]);
+      if (col+1 < w) front = Math.max(front,depth[pixel+1]);
+      if (row > 0) front = Math.max(front,depth[pixel-w]);
+      if (row+1 < h) front = Math.max(front,depth[pixel+w]);
+      const z = 1/inverseZ;
+      const tolerance = Math.min(.045,.009 + z/focal);
+      if (front > 0 && 1/front < z-tolerance) return;
+      if (light > (opacity.get(pixel) || 0)) opacity.set(pixel,light);
+    }
+    function toPixel(point) {
+      const [x,y,z] = project(point);
+      return [x*w,y*h,1/z];
+    }
+    let a = toPixel(path[0]);
+    for (let i=1; i<path.length; i++) {
+      const b = toPixel(path[i]);
+      if (a[2] > 0 && b[2] > 0 && a[2] < 20 && b[2] < 20) {
+        const dx=b[0]-a[0], dy=b[1]-a[1], lengthSq=dx*dx+dy*dy;
+        const left=Math.max(0,Math.floor(Math.min(a[0],b[0])-radius));
+        const right=Math.min(w-1,Math.ceil(Math.max(a[0],b[0])+radius));
+        const top=Math.max(0,Math.floor(Math.min(a[1],b[1])-radius));
+        const bottom=Math.min(h-1,Math.ceil(Math.max(a[1],b[1])+radius));
+        for (let row=top; row<=bottom; row++) {
+          for (let col=left; col<=right; col++) {
+            const x=col+.5-a[0], y=row+.5-a[1];
+            const t=lengthSq ? clamp((x*dx+y*dy)/lengthSq,0,1) : 0;
+            const d=Math.hypot(x-t*dx,y-t*dy)/stroke;
+            if (d >= 2.8) continue;
+            const index=i-1+t, traversed=index<=tipIndex;
+            const guide=(index/(path.length-1)*53)%1 < .28;
+            const strength=traversed ? (selected ? .85 : .26) : guide ? (selected ? .18 : .10) : 0;
+            const ink=.82*(1-smoothstep(.12,.93,d))+.18*(1-smoothstep(.4,2.8,d));
+            deposit(col,row,a[2]+(b[2]-a[2])*t,amount*strength*ink);
+          }
+        }
+      }
+      a=b;
+    }
+    const i=Math.min(Math.floor(tipIndex),path.length-2), t=tipIndex-i;
+    const tip=toPixel(path[i].map((v,axis) => v+(path[i+1][axis]-v)*t));
+    const size=(selected ? 3.35 : 2.5)*ratio;
+    if (tip[2]>0 && tip[2]<20) {
+      for (let row=Math.max(0,Math.floor(tip[1]-size)); row<=Math.min(h-1,Math.ceil(tip[1]+size)); row++) {
+        for (let col=Math.max(0,Math.floor(tip[0]-size)); col<=Math.min(w-1,Math.ceil(tip[0]+size)); col++) {
+          const d=Math.hypot(col+.5-tip[0],row+.5-tip[1])/size;
+          deposit(col,row,tip[2],amount*(1-smoothstep(.22,1,d))*(selected ? 1 : .34));
+        }
+      }
+    }
+    const data=pixels.data;
+    for (const [pixel,ink] of opacity) {
+      const offset=4*pixel, alpha=data[offset+3]/255;
+      const out=ink+alpha*(1-ink), share=ink/out;
+      const highlight=smoothstep(.65,.96,ink);
+      data[offset]+=(250-data[offset])*share;
+      data[offset+1]+=(174+66*highlight-data[offset+1])*share;
+      data[offset+2]+=(85+94*highlight-data[offset+2])*share;
+      data[offset+3]=255*out;
+    }
   }
 
   // A z-buffer keeps near branches legible when the camera passes in front
@@ -123,21 +218,19 @@
     depth.fill(0);
     const buffer = pixels.data;
     const p = reduced ? Math.round(progress) : progress;
-    const camera = window.SproutlyTreeCamera.sample(p, area.width / area.height);
+    const camera = window.SproutlyTreeCamera.sample(p, area.width / area.height, rootTrace);
     const target = camera.target, eye = camera.eye;
     const dx = eye[0] - target[0], dy = eye[1] - target[1], dz = eye[2] - target[2];
     const distance = Math.hypot(dx, dy, dz);
-    const orbit = smoothstep(1.4, 1.87, p) * (1 - smoothstep(2.12, 2.72, p));
-    const bearing = Math.atan2(dx, dz) + yawOffset * orbit;
-    const tilt = clamp(Math.asin(dy / distance) + pitchOffset * orbit, -1.39, 1.39);
-    const ca = Math.cos(bearing), sa = Math.sin(bearing), ct = Math.cos(tilt), st = Math.sin(tilt);
+    const horizontalDistance = Math.hypot(dx,dz);
+    const ca = dz/horizontalDistance, sa = dx/horizontalDistance, ct = horizontalDistance/distance, st = dy/distance;
     const roll = reduced ? 0 : camera.roll, cr = Math.cos(roll), sr = Math.sin(roll);
     const focal = .5 * h / Math.tan(camera.fov * Math.PI / 360);
     const centerX = w * (.5 + .5 * camera.shift[0]), centerY = h * (.5 - .5 * camera.shift[1]);
-    const { xyz, rgb, kind, spacing } = points;
-    const reconstruction = reduced ? 0 : smoothstep(2.24,2.48,p)*(1-smoothstep(2.86,2.97,p));
+    const { xyz, rgb, kind, radii, spacing } = points;
+    const reconstruction = reduced ? 0 : smoothstep(2.51,2.65,p)*(1-smoothstep(2.90,2.98,p));
     const surveyHeight = 6.2 - 5.58*smoothstep(.48,1.46,p) - 1.72*smoothstep(1.33,1.91,p);
-    const revealHeight = -2.38 + 10.9*smoothstep(2.40,2.90,p);
+    const revealHeight = -2.38 + 10.9*smoothstep(2.58,2.94,p);
     for (let j = 0; j < kind.length; j++) {
       const i = j * 3;
       const x = xyz[i] - target[0], y = xyz[i + 1] - target[1], z = xyz[i + 2] - target[2];
@@ -148,7 +241,7 @@
       const right = ca * x - sa * z, up = ct * y - st * horizontal;
       const px = centerX + (cr * right + sr * up) * scale;
       const py = centerY - (cr * up - sr * right) * scale;
-      const radius = clamp(spacing * scale * .53, .55, 2.6);
+      const radius = clamp(spacing * scale * .53 * radii[j], .55, 2.6);
       if (px < -radius || px >= w + radius || py < -radius || py >= h + radius) continue;
       const woody = kind[j] === 4 || kind[j] === 2 || (kind[j] === 0 && xyz[i + 1] < 1.3);
       const rootGlow = woody ? camera.rootLight : 0;
@@ -184,8 +277,6 @@
         }
       }
     }
-    context.putImageData(pixels, 0, 0);
-    world.classList.add("study-ready");
     function project(point) {
       const x = point[0]-target[0], y = point[1]-target[1], z = point[2]-target[2];
       const horizontal = sa*x+ca*z, cameraZ = distance-ct*horizontal-st*y;
@@ -193,6 +284,9 @@
       return [(centerX+(cr*right+sr*up)*focal/cameraZ)/w,
         (centerY-(cr*up-sr*right)*focal/cameraZ)/h, cameraZ];
     }
+    paintRootTrail(p,project,w,h,ratio,focal);
+    context.putImageData(pixels, 0, 0);
+    world.classList.add("study-ready");
     const studyMark = reduced ? null : window.SproutlyTreeCamera.detail(p);
     if (studyMark) {
       const [x,y,z] = project(studyMark.anchor);
@@ -227,6 +321,7 @@
     if (!points && !preparing) {
       const tree = window.SproutlyTreeModel.create();
       trunk = tree.anchors.trunk;
+      rootTrail = tree.rootTrail;
       preparing = Promise.all([readTile(window.SproutlyLeafTile),readTile(window.SproutlyGroundTile)])
         .then(([leaf, ground]) => { points = study(tree, 65000, leaf, ground); request(); });
     }
@@ -245,11 +340,11 @@
     reduced = typeof detail.reduced === "boolean" ? detail.reduced : motion.matches;
     if ((reduced ? Math.round(progress) : progress) !== previous) request();
   });
-  window.addEventListener("grove:orbit", ({ detail }) => {
-    if (!Number.isFinite(detail?.yaw) || !Number.isFinite(detail?.pitch)) return;
-    yawOffset = clamp(detail.yaw, -Math.PI, Math.PI);
-    pitchOffset = clamp(detail.pitch, -.55, .55);
-    if (progress > 1.4 && progress < 2.72) request();
+  window.addEventListener("grove:root-trace", ({ detail }) => {
+    const value = detail?.active && Number.isFinite(detail.value) ? clamp(detail.value,0,1) : null;
+    if (value === rootTrace) return;
+    rootTrace = value;
+    request();
   });
   motion.addEventListener("change", () => { reduced = motion.matches; request(); });
   document.addEventListener("visibilitychange", request);

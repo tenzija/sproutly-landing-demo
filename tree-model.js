@@ -27,10 +27,14 @@
     const minimum = [Infinity, Infinity, Infinity], maximum = [-Infinity, -Infinity, -Infinity];
     const WOOD = 0, LEAF = 1, EARTH = 2, MOSS = 3, ROOT = 4, STONE = 5, FRUIT = 6;
     let leafCount = 0;
+    const leafFrames=[];
     const anchors={crown:[.08,5.57,.05],trunk:[.05,2.33,.02],roots:[.0,-.36,.10]};
-    function mark(name,p) {
+    function shapedPoint(p) {
       const t=clamp((p[1]-.55)/2.65,0,1),bend=t*t*(3-2*t),w=1.155-.135*bend;
-      anchors[name]=[w*p[0],p[1]-.45*bend,w*p[2]];
+      return [w*p[0],p[1]-.45*bend,w*p[2]];
+    }
+    function mark(name,p) {
+      anchors[name]=shapedPoint(p);
     }
 
     function vertex(p, n, c, material, uv) {
@@ -325,7 +329,7 @@
       [2.62,2.39,.47,3.69],[3.45,2.82,-.41,3.23],[4.31,2.21,.31,3.63],
       [5.13,2.75,-.38,3.11],[5.72,2.04,.39,3.42]
     ];
-    const basalLinks=[];
+    const basalLinks=[], trailSections=[];
     rootPaths.forEach(([a,reach,curve,join],i)=>{
       const onSoil=(angle,r,lift)=>{
         const p=polar(angle,r,0);
@@ -336,6 +340,13 @@
         onSoil(a-curve*.2,reach*.48,.11),onSoil(a-.04,.72,.22),
         add([-.11,1.05,.04],polar(a-.21,.47,0)),add([-.12,1.69,.11],polar(a-.51,.31,0)),
         add([-.15,2.34,.05],polar(a-.98,.275,0)),add([.05,join,-.02],polar(a-1.40,.22,0))];
+      if(i===0) {
+        // The leading buttress skirts the north shoulder of the first slate.
+        route[1]=onSoil(-.30,reach*.76,.085);
+        route[2]=onSoil(-.29,reach*.48,.15);
+        route[3]=onSoil(-.13,.72,.24);
+        trailSections.push({path:route,from:.64,to:.24,reach:.49,start:"collar"});
+      }
       limb(route,[.023,.092,.18,.27,.27,.205,.152,.075],
         [.017,.066,.115,.245,.238,.168,.115,.041]);
       basalLinks.push({ origin:at(route,.24), angle:a+curve });
@@ -352,13 +363,17 @@
 
     // Follow the load-bearing buttresses through the hummock into the exposed
     // cut. Forks run diagonally along a stratum before subdividing into fibres.
-    function exposedRoot(path,radii,sides,segments) {
+    function exposedRoot(path,radii,sides,segments,living=false) {
       const first=materials.length;
       tube(path,radii,sides,segments,ROOT);
       for(let v=first;v<materials.length;v++){
         const y=positions[v*3+1];
         const pale=.024+.073*clamp(-y,0,1);
         colors[v*3]+=pale;colors[v*3+1]+=.72*pale;colors[v*3+2]+=.31*pale;
+        if(living) {
+          const t=Math.floor((v-first)/(sides+1))/segments;
+          colors[v*3]+=.048+.035*t;colors[v*3+1]+=.022+.030*t;colors[v*3+2]+=.018*t;
+        }
       }
     }
     const rootSeed=state;
@@ -377,20 +392,51 @@
       const lines=[origin,add(mix(origin,neck,.54),polar(angle+hand*.7,.16,-.035)),neck,
         lip,side(hand*.014,.17),side(hand*.115,.37),side(hand*.127,.55),
         side(hand*.205,.78),side(hand*.19,.94),side(hand*.245,1.11)];
-      if(i===0)mark("rootStudy",at(lines,.58));
-      exposedRoot(lines,[.093,.078,.073,.079,.064,.053,.044,.026,.015,.0035].map(r=>r*girth),9,33);
+      if(i===0) {
+        lines[1][1]=soilTop(lines[1][0],lines[1][2])+.067;
+        mark("rootStudy",at(lines,.58));
+        trailSections.push({path:lines,from:0,to:3/9,reach:.20},
+          {path:lines,from:3/9,to:.57,reach:.11,start:"lip"});
+      }
+      exposedRoot(lines,[.093,.078,.073,.079,.064,.053,.044,.026,.015,.0035].map(r=>r*girth),9,i===0?54:33,i===0);
       for(let fork=0;fork<(i%3===1?2:3);fork++){
         const t=.42+fork*.15, start=at(lines,t), dir=fork%2 ? hand*.92 : -hand;
         const angle0=[.015,.108,.14][fork]*hand, depth0=[.18,.40,.59][fork];
         const branch=[start,side(angle0+dir*.072,depth0+.055),side(angle0+dir*.135,depth0+.15),
           side(angle0+dir*.225,depth0+.165),side(angle0+dir*.245,depth0+.31),
           side(angle0+dir*.327,depth0+.42)];
-        exposedRoot(branch,[.043-fork*.007,.033,.024,.018,.011,.0028].map(r=>r*girth),7,16);
+        const followed=i===0 && fork===1;
+        if(followed)trailSections.push({path:branch,from:0,to:.69,reach:.072,start:"fork"});
+        exposedRoot(branch,[.043-fork*.007,.033,.024,.018,.011,.0028].map(r=>r*girth),7,followed?32:16,followed);
         for(let j=0;j<3;j++) {
           const join=at(branch,.31+j*.19),sideAngle=angle0+dir*(.1+j*.05);
           const d=depth0+.11+j*.064;
-          exposedRoot([join,side(sideAngle-dir*.034,d+.07),side(sideAngle-dir*.058,d+.15),
-            side(sideAngle-dir*.052,d+.24)],[.012,.009,.005,.0013],4,7);
+          const feeder=[join,side(sideAngle-dir*.034,d+.07),side(sideAngle-dir*.058,d+.15),
+            side(sideAngle-dir*.052,d+.24)];
+          if(followed && j===2) {
+            trailSections.push({path:feeder,from:0,to:.958,reach:.032,start:"feeder"});
+            const first=materials.length;
+            exposedRoot(feeder,[.012,.011,.008,.007,.0018],7,32,true);
+            for(let v=first;v<materials.length;v++) {
+              const t=Math.floor((v-first)/8)/32,cap=clamp((t-.67)/.27,0,1);
+              const tip=[.73,.588,.373];
+              for(let k=0;k<3;k++)colors[3*v+k]+=(tip[k]-colors[3*v+k])*cap*.76;
+            }
+            const hairSeed=state;
+            for(let h=0;h<19;h++) {
+              const t=.34+.025*h,base=at(feeder,t),spread=polar(plotTurn+Math.PI/2,.024+.018*Math.sin(2*h),0);
+              const end=add(base,add(polar(plotTurn,.018+between(0,.026),between(-.024,.018)),
+                scale(spread,h%2?1:-1)));
+              const first=materials.length;
+              tube([base,add(mix(base,end,.5),[0,.007,0]),end],[.0027,.0018,.0006],3,3,ROOT);
+              for(let v=first;v<materials.length;v++) {
+                colors[v*3]+=.22;colors[v*3+1]+=.175;colors[v*3+2]+=.096;
+              }
+            }
+            state=hairSeed;
+          } else {
+            exposedRoot(feeder,[.012,.009,.005,.0013],4,7);
+          }
         }
       }
     });
@@ -461,7 +507,7 @@
     // The dashboard canopy has broad, overlapping blades. Each fig leaf has
     // its own curved midrib, asymmetric shoulder, cupped margin and drip tip.
     // Its UV frame follows the blade around the tree, including the underside.
-    function figLeaf(bud, angle, length, lift, light, young, landmark=false) {
+    function figLeaf(bud, angle, length, lift, light, young, landmark=false, flush=false) {
       leafCount++;
       const heading = polar(angle,1,0), across = polar(angle+Math.PI/2,1,0);
       const halfWidth = length * (young ? between(.18,.26) : between(.275,.365));
@@ -473,12 +519,21 @@
       const stalk = length * between(.058,.105);
       const base = add(bud, add(scale(heading,stalk),[0,stalk*.48,0]));
       tube([bud,mix(bud,base,.5),base],[.011*length,.007*length,.004*length],5,3);
+      const first=materials.length, detailed=landmark || flush || (leafCount%7===1 && length>.89);
       const glow = clamp(light + between(-.16,.13) + (young ? .14 : 0),0,1);
       const olive=between(0,1), age=between(0,1), phase=between(0,TAU);
-      const shade=young ? [.30,.24,.087] : mix([.064,.148,.064],[.116,.208,.084],olive);
-      const sun=young ? [.64,.53,.205] : mix([.389,.517,.153],[.536,.532,.158],olive);
+      const shade=young ? [.274,.171,.070] : mix([.064,.148,.064],[.116,.208,.084],olive);
+      const sun=young ? mix([.60,.52,.183],[.648,.363,.151],flush?.78:age*.63)
+        : mix([.389,.517,.153],[.536,.532,.158],olive);
       const pigment = mix(shade,sun,glow);
       const tone = between(.92,1.08);
+      const damagedSide=phase<Math.PI?-1:1,notchT=.41+.35*olive;
+      const veinLane=(t,s)=>6.4*(t-.054-(.16-.085*t)*Math.abs(s)**.79)+.085*s+.065*Math.sin(12*t);
+      function veinT(lane,s) {
+        const a=Math.abs(s)**.79;
+        const first=(lane/6.4+.054+.16*a-.085*s/6.4)/(1+.085*a);
+        return first-(veinLane(first,s)-lane)/(6.4*(1+.085*a)+.78*Math.cos(12*first));
+      }
 
       function surface(t,s) {
         const archHeight = Math.sin(t*Math.PI);
@@ -488,17 +543,23 @@
         const tipT = clamp((t-.76)/.22,0,1);
         const shape = oval * (1-.11*t) * (1-.62*tipT*tipT*(3-2*tipT));
         const ripple=Math.sin(t*16.7+phase+s*2)*.032+Math.sin(t*28.8-phase)*.013;
-        const width = halfWidth*shape*(1+ripple*Math.abs(s));
-        const rollAt = roll + twist*(t-.2);
+        const edge=Math.abs(s)**3;
+        const scar=!young && age>.66 && s*damagedSide>0 ? .13*Math.exp(-((t-notchT)**2)/.00071)*edge : 0;
+        const width = halfWidth*shape*(1+ripple*Math.abs(s)-scar);
+        const rollAt = roll + twist*(t-.2)+(young ? .68*Math.sin(2.9*t)*s : 0);
         const side = [across[0]*Math.cos(rollAt),Math.sin(rollAt),across[2]*Math.cos(rollAt)];
         const face = cross(side,heading);
         const asymmetry = 1 + s*skew*Math.sin(2.7*t);
         const offset = s*width*asymmetry + crook*archHeight*t;
         const rib = .017*Math.exp(-Math.abs(s)*22);
-        const camber = width*(rib - fold*Math.abs(s)**1.4);
+        const foldedEdge=young ? .65*Math.max(0,s*damagedSide)**2.1*(1-t*.52) : 0;
+        const camber = width*(rib - fold*Math.abs(s)**1.4+foldedEdge);
         // The five pairs of lateral veins arch towards the pointed end.
         const veins = Math.cos((t-.115*s*s)*Math.PI*10);
-        const corrugation = width*(.024*veins+.047*Math.sin(12*t+phase+s))*archHeight*s*s;
+        const lane=veinLane(t,s);
+        const relief=detailed && t>.14 && t<.96 ? Math.exp(-((lane-Math.round(lane))**2)/.0024)*
+          Math.min(1,Math.abs(s)*8)*(1-edge)*.026 : 0;
+        const corrugation = width*((.024*veins+.047*Math.sin(12*t+phase+s))*archHeight*s*s+relief);
         const reach = length*t*(1-.09*t*t);
         return add(base,add(scale(heading,reach),add(scale(side,offset),
           add(scale(face,camber+corrugation),[0,lift*length*t+arch*archHeight-droop*t*t,0]))));
@@ -510,7 +571,8 @@
         const normal = unit(cross(lateral,along));
         const rib = Math.exp(-Math.abs(s)*40)*(1-t*.67);
         const edge=Math.abs(s)**3;
-        const bronze=age>.86 ? (age-.86)*2.6*edge*t : 0;
+        const worn=age>.66 && !young && s*damagedSide>0 ? .45*Math.exp(-((t-notchT)**2)/.004)*edge : 0;
+        const bronze=(age>.83 ? (age-.83)*2.6*edge*t : 0)+worn;
         const sunSide=.94+.05*Math.cos(3*s+t)+.13*rib;
         const color = mix(scale(pigment,tone*sunSide),[.408,.302,.102],bronze);
         color[0] += .12*rib;
@@ -519,11 +581,12 @@
       }
       if(landmark)mark("leaf",surface(.52,0));
       const sides = [-1,-.68,-.26,-.028,0,.028,.26,.68,1];
-      const bands = [.035,.085,.15,.23,.32,.43,.54,.65,.75,.82,.88,.94,.975];
+      const bands = detailed ? [-.011,.28,.72,1,1.09,1.54,1.91,2,2.09,2.54,2.91,3,3.09,
+        3.54,3.91,4,4.09,4.54,4.91,5,5.09,5.35] : [.035,.085,.15,.23,.32,.43,.54,.65,.75,.82,.88,.94,.975];
       const start = point(0,0), end = point(1,0), indices = faces[LEAF];
       let last;
-      for (const t of bands) {
-        const row = sides.map(s => point(t,s));
+      for (const band of bands) {
+        const row = sides.map(s => point(detailed ? veinT(band,s) : band,s));
         for (let i=1;i<row.length;i++) {
           if (last) indices.push(last[i-1],last[i],row[i-1], last[i],row[i],row[i-1]);
           else indices.push(start,row[i],row[i-1]);
@@ -531,6 +594,45 @@
         last = row;
       }
       for (let i=1;i<last.length;i++) indices.push(last[i-1],last[i],end);
+      const frame={first,count:materials.length-first,base:shapedPoint(base),axis:heading};
+      if(flush && young)frame.flush=true;
+      leafFrames.push(frame);
+    }
+
+    // A fig shoot opens along the seam of its papery stipule. Its free lip
+    // turns back in a curl while the inner leaf grows above it.
+    function stipule(base,angle,length,width,open,landmark=false,inner=false) {
+      const heading=polar(angle,1,0),side=polar(angle+Math.PI/2,1,0);
+      const count=landmark||inner?18:9,bands=landmark||inner?15:7;
+      const first=materials.length;
+      function shell(t,s) {
+        const belly=(.28*(1-t)+.83*Math.sin(t*Math.PI)**.77)*(1-.55*t);
+        const peel=open*s**3.9*t*t;
+        const rolled=.39*open*Math.max(0,(s-.8)*5)**2*Math.sin(Math.PI*t);
+        const theta=.26+.50*t+s*(TAU-.29-open*(.34+.91*t))+rolled;
+        const axial=length*(t-.31*peel+.025*t**3*Math.sin(3.7*s)),radius=width*(belly+.40*peel+.014);
+        const lean=length*(.10*t+.24*t*t+.16*peel);
+        const across=radius*Math.sin(theta)+length*(.040*Math.sin(t*Math.PI)-.16*peel);
+        return add(base,add(scale(side,across),add(scale(heading,lean+radius*Math.cos(theta)),[0,axial,0])));
+      }
+      let previous;
+      for(let j=0;j<=bands;j++) {
+        const t=j/bands,row=[];
+        for(let i=0;i<=count;i++) {
+          const s=i/count,du=sub(shell(t,Math.min(1,s+.001)),shell(t,Math.max(0,s-.001)));
+          const dv=sub(shell(Math.min(1,t+.001),s),shell(Math.max(0,t-.001),s));
+          const n=unit(cross(dv,du)),seam=Math.abs(s-.5)**3*8;
+          const pigment=inner ? mix([.372,.367,.116],[.686,.651,.236],.21+.51*t+.24*seam)
+            : mix([.382,.243,.105],[.663,.488,.201],.21+.46*t+.31*seam);
+          row.push(vertex(shell(t,s),n,scale(pigment,.91+.09*Math.cos(14*s+2*t)),LEAF,[s,t]));
+        }
+        if(previous)for(let i=1;i<=count;i++)faces[LEAF].push(previous[i-1],row[i-1],previous[i],previous[i],row[i-1],row[i]);
+        previous=row;
+      }
+      const frame={first,count:materials.length-first,base:shapedPoint(base),axis:heading};
+      if(inner)frame.flush=true;
+      leafFrames.push(frame);
+      if(landmark)mark("newGrowth",shell(.60,.07));
     }
 
     function leafSpray(tip, outward, size, exposure, compact = false, landmark=false) {
@@ -555,7 +657,8 @@
         const maturity=j/(count-1);
         const rise = between(-.17,.32) - .24*facing + maturity*.20;
         const p = mix(tip,top,j/count);
-        figLeaf(p,angle,size*(1.19-.33*maturity)*between(.88,1.12),rise,
+        const stagger=landmark ? 0 : Math.sin(2.12*j+1.7*outward+tip[1]);
+        figLeaf(p,angle+.17*stagger,size*(1.19-.33*maturity)*between(.88,1.12)*(1+.16*stagger),rise-.12*stagger,
           exposure-.08+.13*maturity,false,landmark && j===0);
       }
       // The new growth stands up in the centre of the older splayed blades.
@@ -563,6 +666,8 @@
         figLeaf(top,outward+1.8+j*2.3,size*between(.36,.55),
           between(.44,.81),exposure+.11,true);
       }
+      if(!compact || Math.sin(outward+tip[0])>.28)
+        stipule(top,outward+.27,size*(compact?.155:.225),size*.040,compact?.37:.72);
     }
 
     function figs(wood, outward, landmark=false) {
@@ -711,6 +816,24 @@
       if(index===1 || index===5 || index===3) figs(at(route,.88),a+.42,index===1);
       if (index===2 || index===5) aerialRoot(at(route,.65),a+.23,false);
     });
+
+    // The outer eastern leader carries one active flush. Two annular leaf
+    // scars encircle the twig below an opening sheath and its copper blade.
+    const [flushAngle,flushReach,flushHeight]=leaders[6];
+    const budBase=polar(flushAngle,flushReach,flushHeight),flushSeed=state;
+    const twig=[budBase,add(budBase,polar(flushAngle+.15,.30,.10)),
+      add(budBase,polar(flushAngle-.11,.67,.34)),add(budBase,polar(flushAngle-.07,.94,.60))];
+    tube(twig,[.034,.030,.021,.014],8,14);
+    for(const t of [.36,.76]) {
+      const collar=[at(twig,t-.014),at(twig,t),at(twig,t+.015)],r=.038-.021*t;
+      tube(collar,[r*.91,r*1.13,r*.83],10,4);
+    }
+    figLeaf(at(twig,.56),flushAngle+1.02,.66,.11,.55,false,false,true);
+    figLeaf(at(twig,.76),flushAngle-1.31,.56,.58,.76,true,false,true);
+    figLeaf(at(twig,.95),flushAngle+1.83,.37,.94,.83,true,false,true);
+    stipule(add(twig[3],polar(flushAngle-.19,.027,.12)),flushAngle-.32,.55,.041,.30,false,true);
+    stipule(twig[3],flushAngle-.19,.52,.087,1,true);
+    state=flushSeed;
 
     const woodDistance=buildHeartwood();
 
@@ -1014,6 +1137,96 @@
       }
     }
 
+    // Discontinuous lenses of silt and thin slate chips sit in the exposed
+    // soil profile. They follow its undulating edge and taper into the bank.
+    state=0xaf27947b;
+    for(let i=0;i<48;i++) {
+      const start=i<17?between(-.40,.71):between(0,TAU);
+      const run=between(.035,.18),deep=i%3===0,depth=deep?between(.44,.72):between(.17,.43);
+      const slope=between(-.055,.055),height=between(.006,.030),phase=random()*TAU;
+      const pigment=deep ? mix([.253,.214,.162],[.392,.318,.227],random())
+        : mix([.238,.181,.132],[.439,.352,.246],random());
+      let previous;
+      for(let j=0;j<=8;j++) {
+        const t=j/8,angle=start+t*run,body=Math.max(.035,Math.sin(Math.PI*t)**.69);
+        const d=depth+slope*t+.013*Math.sin(6*t+phase)+.006*Math.sin(14*t+phase);
+        const [x0,z0]=perimeter(angle-.002),[x1,z1]=perimeter(angle+.002);
+        const normal=unit([z1-z0,.04,x0-x1]),row=[];
+        for(let edge=-1;edge<=1;edge++) {
+          const fall=d+edge*height*body*(1+.26*Math.sin(12*t+edge+phase));
+          const relief=(.003+.008*body*(1-Math.abs(edge)))*body;
+          const p=plotPoint(angle,soilLip(fall)+relief,-fall);
+          const n=unit(add(normal,[0,-edge*.41,0]));
+          row.push(vertex(p,n,scale(pigment,1.03-.18*edge),deep?STONE:EARTH));
+        }
+        if(previous)for(let k=0;k<2;k++)faces[deep?STONE:EARTH]
+          .push(previous[k],row[k],previous[k+1],previous[k+1],row[k],row[k+1]);
+        previous=row;
+      }
+    }
+
+    // The survey follows the bark of a single root through its three actual
+    // forks. Project the shared construction curves onto the finished mesh,
+    // including the fluted union where the buttress leaves the trunk.
+    function traceRoot() {
+      const samples=[],stops={},cutNormal=polar(plotTurn,1,.07);
+      const directions=[unit([.95,.56,-.22]),unit([.16,1,-.08]),
+        unit([.69,.76,-.24]),unit(cutNormal),unit(cutNormal),unit(cutNormal)];
+      trailSections.forEach(({path,from,to,reach,start},i)=>{
+        for(let j=0;j<=48;j++) {
+          if(j===48 && i<trailSections.length-1)continue;
+          const f=j/48,t=from+(to-from)*f;
+          samples.push({center:shapedPoint(at(path,t)),direction:unit(mix(directions[i],directions[i+1],f)),
+            reach,stop:j===0?start:null});
+        }
+      });
+      const min=[0,1,2].map(k=>Math.min(...samples.map(s=>s.center[k]-s.reach)));
+      const max=[0,1,2].map(k=>Math.max(...samples.map(s=>s.center[k]+s.reach)));
+      const near=[];
+      for(const group of [faces[WOOD],faces[ROOT]])for(let i=0;i<group.length;i+=3) {
+        const ia=3*group[i],ib=3*group[i+1],ic=3*group[i+2];
+        if([0,1,2].some(k=>Math.max(positions[ia+k],positions[ib+k],positions[ic+k])<min[k] ||
+          Math.min(positions[ia+k],positions[ib+k],positions[ic+k])>max[k]))continue;
+        const a=positions.slice(ia,ia+3),b=positions.slice(ib,ib+3),c=positions.slice(ic,ic+3);
+        const lo=a.map((v,k)=>Math.min(v,b[k],c[k])),hi=a.map((v,k)=>Math.max(v,b[k],c[k]));
+        near.push({a,e1:sub(b,a),e2:sub(c,a),lo,hi});
+      }
+      let distance=0,previous;
+      const surface=samples.map(({center,direction,reach,stop})=>{
+        const outer=add(center,scale(direction,reach)),lo=center.map((v,k)=>Math.min(v,outer[k])-.002);
+        const hi=center.map((v,k)=>Math.max(v,outer[k])+.002);
+        let hit=0;
+        for(const tri of near) {
+          if(tri.hi[0]<lo[0] || tri.lo[0]>hi[0] || tri.hi[1]<lo[1] || tri.lo[1]>hi[1] ||
+            tri.hi[2]<lo[2] || tri.lo[2]>hi[2])continue;
+          const h=cross(direction,tri.e2),det=dot(tri.e1,h);
+          if(Math.abs(det)<1e-10)continue;
+          const delta=sub(center,tri.a),u=dot(delta,h)/det;
+          if(u<0 || u>1)continue;
+          const q=cross(delta,tri.e1),v=dot(direction,q)/det;
+          if(v<0 || u+v>1)continue;
+          const d=dot(tri.e2,q)/det;
+          if(d>hit && d<=reach)hit=d;
+        }
+        const p=add(center,scale(direction,hit+Math.min(.004,.065*reach)));
+        if(previous)distance+=Math.hypot(...sub(p,previous));
+        previous=p;
+        if(stop)stops[stop]=distance;
+        return {p,distance};
+      });
+      const points=[];
+      let j=1;
+      for(let i=0;i<=160;i++) {
+        const target=distance*i/160;
+        while(j<surface.length-1 && surface[j].distance<target)j++;
+        const a=surface[j-1],b=surface[j];
+        points.push(mix(a.p,b.p,(target-a.distance)/(b.distance-a.distance)));
+      }
+      for(const key of Object.keys(stops))stops[key]/=distance;
+      stops.tip=1;
+      return {points,stops};
+    }
+    const rootTrail=traceRoot();
     const count=faces.reduce((n,list)=>n+list.length,0);
     const indices=materials.length>65535 ? new Uint32Array(count) : new Uint16Array(count);
     const ranges={}, names=["wood","leaves","soil","moss","roots","stone","fruit"];
@@ -1027,7 +1240,7 @@
       positions:new Float32Array(positions), normals:new Float32Array(normals), colors:new Float32Array(colors),
       surfaceUVs:new Float32Array(surfaceUVs),
       indices, materials:new Uint8Array(materials), ranges, bounds:{min:minimum,max:maximum}, leafCount,
-      anchors
+      anchors,rootTrail,leafFrames
     };
     return model;
   }

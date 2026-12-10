@@ -16,9 +16,9 @@
     const pose = window.SproutlyTreeCamera.sample(p, innerWidth/innerHeight);
     const x=pose.eye[0]-pose.target[0], y=pose.eye[1]-pose.target[1], z=pose.eye[2]-pose.target[2];
     const heading=Math.atan2(x,z), elevation=y/Math.hypot(x,y,z);
-    const soil=fade(1.25,1.78,p)*(1-fade(2.19,2.76,p));
+    const soil=fade(1.25,1.78,p)*(1-fade(2.23,2.46,p));
     const record=fade(.57,.9,p)*(1-fade(1.11,1.45,p));
-    const survey=fade(2.15,2.45,p)*(1-fade(2.68,2.92,p));
+    const survey=fade(2.52,2.66,p)*(1-fade(2.72,2.95,p));
     const text=1-fade(.14,.32,Math.abs(p-Math.round(p)));
     const lens=pose.aperture;
     const pan=.087*Math.sin(heading-.22), lift=-.079*elevation+soil*.05;

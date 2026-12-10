@@ -54,25 +54,51 @@
   const overheadVP = new Float32Array([1/6,0,0,0, 0,0,-1/6,0, 0,-1/6,0,0, 0,0,.5,1]);
 
   const windDeformation = `
-    uniform float uTime, uWind, uOpening;
-    float flutter(vec3 p, float blade) {
-      float gust = sin(dot(p.xz, vec2(.73,.54)) - uTime*1.16);
-      float ripple = sin(dot(p,vec3(2.7,.63,-1.5)) + uTime*2.07);
-      // Blade coordinates run from the petiole to the drip tip.
-      return uWind * blade*blade * (.095*gust + .041*ripple);
+    uniform float uTime, uWind, uOpening, uUnfurl;
+    ATTR vec4 aHinge;
+    vec3 turn(vec3 v, vec3 axis, vec2 cs) {
+      return v*cs.x + cross(axis,v)*cs.y + axis*dot(axis,v)*(1.0-cs.x);
     }
-    vec3 breeze(vec3 p, vec3 n, float blade) {
+    vec3 breeze(vec3 p, inout vec3 normal, float blade) {
+      if (p.y < 2.3) return p;
       float tip = smoothstep(2.3, 7.6, p.y);
       float radius = length(p.xz);
-      float reach = tip * (.033 + radius * .021);
-      // One flex field bends adjoining twigs and leaves together as the camera enters.
-      float flex = uOpening * smoothstep(2.85, 5.55, p.y) * smoothstep(.75, 4.15, radius);
-      p.y += .255 * flex;
-      p.xz += p.xz * (.115 * flex / max(.01, radius));
-      float gust = sin(uTime * .71 + p.z * .55 + p.x * .33);
-      p.x += uWind * reach * (gust + .23 * sin(p.z * 3.0 + uTime * 1.8));
-      p.z += uWind * reach * .44 * sin(uTime * .83 + p.x * 1.06);
-      return p + n * flutter(p,blade);
+      vec2 draft = vec2(.84,.54);
+      vec3 anchor = aHinge.y > 2.3 ? aHinge.xyz : p;
+      float wave = dot(anchor.xz,draft)*.88 + .23*anchor.y - uTime*1.24;
+      float gust = .66*sin(wave) + .34*sin(1.57*wave+.36*anchor.z+.82);
+      float reach = tip*(.052 + .046*radius);
+      // The near spray opens first, then the movement travels up the outer crown.
+      float passage = smoothstep(-.48,2.0,dot(p.xz,vec2(.56,.83)));
+      float flex = uOpening * passage * smoothstep(2.85,5.55,p.y) * smoothstep(.75,3.85,radius);
+      vec3 branch = vec3(draft.x*gust,-.19*gust,draft.y*gust)*uWind*reach;
+      branch += vec3(.12*p.x/max(.01,radius),.29,.12*p.z/max(.01,radius))*flex;
+      if (aHinge.y > 2.3) {
+        vec3 heading = vec3(cos(aHinge.w),0.0,sin(aHinge.w));
+        vec3 hinge = vec3(-heading.z,0.0,heading.x);
+        float incident = dot(draft,heading.xz);
+        float curl = sin(wave*2.15+.78*anchor.y-1.65*blade);
+        float pitch = uWind*(.33*gust + .10*curl*blade) * (.72+.28*incident) + .19*flex;
+        float twist = uWind*(.31*gust-.14*curl)*dot(draft,hinge.xz)*blade;
+        vec3 relative = p-anchor;
+        if (aHinge.w > 6.0) {
+          // The distal tissue opens last. Each folded half rolls around the
+          // midrib while the blade settles away from its nursery sheath.
+          float furled = 1.0-smoothstep(.20*blade,.80+.20*blade,uUnfurl);
+          vec3 rib = normalize(heading+vec3(0.0,.64,0.0));
+          float flank = dot(relative,hinge);
+          float fold = -1.36*furled*flank/(.005+abs(flank));
+          vec2 fc = vec2(cos(fold),sin(fold));
+          vec3 wing = flank*hinge;
+          relative += turn(wing,rib,fc)-wing;
+          normal = turn(normal,rib,fc);
+          pitch += .36*furled*(.56+.44*blade)-.10*uUnfurl;
+        }
+        vec2 pc = vec2(cos(pitch),sin(pitch)), tc = vec2(cos(twist),sin(twist));
+        p = anchor + turn(turn(relative,heading,tc),hinge,pc);
+        normal = turn(turn(normal,heading,tc),hinge,pc);
+      }
+      return p + branch;
     }`;
 
   // Both the surface and the survey samples cross the same world-space plane.
@@ -94,10 +120,10 @@
     ${windDeformation}
     void main() {
       float blade = abs(aMaterial-1.0)<.4 ? aSurfaceUV.y : 0.0;
-      vec3 p = breeze(aPosition,aNormal,blade);
+      vec3 n = aNormal;
+      vec3 p = breeze(aPosition,n,blade);
       vWorld = p;
-      vec3 tilt = vec3(.54,.19,-.62);
-      vNormal = normalize(aNormal + (tilt - dot(tilt,aNormal)*aNormal)*flutter(aPosition,blade)*1.7);
+      vNormal = n;
       vColor = aColor;
       vMaterial = aMaterial;
       vSurfaceUV = aSurfaceUV;
@@ -110,6 +136,7 @@
     VARY float vMaterial;
     VARY vec2 vSurfaceUV;
     uniform vec3 uEye, uSun;
+    uniform vec4 uRootLamp;
     uniform sampler2D uShadow, uSurface, uPhoto, uLeaf, uShelter, uGroundDetail, uAreoles;
     uniform float uTexel, uPhotoStep, uRoot, uChapter;
     ${fieldSection}
@@ -272,6 +299,13 @@
       vec3 color = base * light;
       if (abs(vMaterial-2.0)<.4) color *= 1.0-.37*earth;
       if (abs(vMaterial-4.0)<.4) color += vec3(.115,.073,.026)*earth*rake;
+      if (uRootLamp.w > .0 && vWorld.y < 2.0) {
+        vec3 toLamp = uRootLamp.xyz-vWorld;
+        float d2 = dot(toLamp,toLamp);
+        float spill = max(0.0,1.0-8.0*d2)/(1.0+84.0*d2);
+        float grazing = max(0.0,dot(n,toLamp)*inversesqrt(.001+d2));
+        color += (base+vec3(.11,.075,.026))*vec3(1.0,.59,.16)*spill*(.68+.64*grazing)*uRootLamp.w;
+      }
 
       // Transmitted light at the leaf edge and a warm glint on sun-facing bark.
       float rim = pow(1.0 - max(0.0, dot(n, eye)), 3.5);
@@ -341,15 +375,11 @@
     void main() { vGround = aPosition.xz; gl_Position = uVP * vec4(aPosition, 1.0); }`;
   const groundFragment = `
     VARY vec2 vGround;
-    uniform float uRoot, uVisibility;
+    uniform float uVisibility;
     void main() {
       float r = length(vGround * vec2(.94, 1.06));
       float shadow = exp(-r * r * .24) * .30;
-      float ring = 1.0 - smoothstep(.006, .027, abs(r - 3.25));
-      float arc = .5 + .5 * sin(atan(vGround.y, vGround.x) * 3.0 + .2);
-      ring *= (.18 + .82 * arc) * (.10 + uRoot * .34);
-      float alpha = (shadow + ring) * uVisibility;
-      OUTPUT = vec4(mix(vec3(.012,.038,.026), vec3(.60,.74,.54), ring / max(.001, shadow + ring)), alpha);
+      OUTPUT = vec4(.012,.038,.026,shadow*uVisibility);
     }`;
   const pollenVertex = `
     ATTR vec3 aPosition, aNormal;
@@ -371,6 +401,57 @@
       float r = length(gl_PointCoord - .5) * 2.0;
       OUTPUT = vec4(mix(vec3(.68,.88,.71), vec3(.97,.87,.55), vWarm), vOpacity * (1.0 - smoothstep(.2, 1.0, r)));
     }`;
+  // A constant-width strip follows the exposed surface. Its tangent is projected
+  // through the same lens as the root so the line keeps its weight through bends.
+  const trailVertex = `
+    ATTR vec3 aPosition, aNormal;
+    ATTR vec2 aSurfaceUV;
+    uniform mat4 uVP;
+    uniform vec2 uViewport;
+    uniform vec3 uTip;
+    uniform float uMarker, uDensity;
+    VARY vec2 vTrail;
+    void main() {
+      vec4 q = uVP * vec4(aPosition,1.0);
+      if (uMarker > .5) {
+        q = uVP * vec4(uTip,1.0);
+      } else {
+        vec4 dq = uVP * vec4(aNormal,0.0);
+        vec2 tangent = (dq.xy*q.w-q.xy*dq.w)*uViewport;
+        vec2 side = vec2(-tangent.y,tangent.x)/max(.00001,length(tangent));
+        q.xy += side * (9.0*aSurfaceUV.x/uViewport) * q.w;
+      }
+      q.z -= .000022*q.w;
+      gl_Position = q;
+      gl_PointSize = 20.0*uDensity;
+      vTrail = aSurfaceUV;
+    }`;
+  const trailFragment = `
+    VARY vec2 vTrail;
+    uniform vec2 uTrace;
+    uniform float uMarker;
+    void main() {
+      float strength = uTrace.y;
+      if (uMarker > .5) {
+        float r = length(gl_PointCoord-.5)*20.0;
+        float core = 1.0-smoothstep(1.15,2.2,r);
+        float ring = (1.0-smoothstep(.30,1.06,abs(r-4.55)))*.41;
+        float bloom = exp(-.057*r*r)*.46;
+        OUTPUT = vec4(mix(vec3(1.0,.64,.23),vec3(1.0,.96,.72),core),
+          (core+ring+bloom)*strength);
+      } else {
+        float edge = abs(vTrail.x);
+        float finished = 1.0-smoothstep(-.002,.002,vTrail.y-uTrace.x);
+        float pulse = 1.0-smoothstep(.0,.115,uTrace.x-vTrail.y);
+        float dashes = smoothstep(.65,.83,cos(vTrail.y*213.63));
+        float core = 1.0-smoothstep(.055,.34,edge);
+        float halo = exp(-4.6*edge*edge);
+        vec3 wire = mix(vec3(.92,.59,.22),vec3(1.0,.91,.63),core*(.59+.41*pulse));
+        float ink = (.20*halo+.78*core)*(.80+.20*pulse);
+        float ahead = .26*dashes*core;
+        OUTPUT = vec4(wire,mix(ahead,ink,finished)*strength);
+      }
+    }`;
   const returnsVertex = `
     ATTR vec3 aPosition, aNormal, aColor;
     ATTR vec2 aSurfaceUV;
@@ -382,7 +463,8 @@
     ${fieldSection}
     void main() {
       float seed = aSurfaceUV.y;
-      vec3 p = breeze(aPosition,aNormal,aSurfaceUV.x);
+      vec3 normal = aNormal;
+      vec3 p = breeze(aPosition,normal,aSurfaceUV.x);
       float h = sectionHeight(p), plate = unresolved(h), scan = surveyed(h);
       float gild = (1.0-smoothstep(.08,.82,abs(uField.x-h)))*uField.y;
       float visibility = clamp(plate + gild + scan,0.0,1.0);
@@ -393,7 +475,7 @@
       float drift = plate * uScatter;
       float twist = drift*(.12+.24*seed);
       p.xz = mat2(cos(twist),sin(twist),-sin(twist),cos(twist))*p.xz;
-      p += aNormal*(.007+drift*(.035+.20*seed));
+      p += normal*(.007+drift*(.035+.20*seed));
       p.y += drift*(.10+.39*seed);
       vOpacity = visibility * (.58+.40*seed);
       vec3 specimen = mix(vec3(.72,.83,.64), .51 + .71*aColor,.54);
@@ -451,14 +533,15 @@
       OUTPUT=sum/weights;
     }`;
 
-  let gl, webGL2, derivatives, mesh, depth, floor, dust, returns, lens;
+  let gl, webGL2, derivatives, mesh, depth, floor, dust, returns, trail, lens;
   let lensTarget, lensTriangle;
   let model, meshBuffers, indexBuffer, indexType, groundBuffer, dustBuffer, returnsBuffer;
+  let trailBuffer, trailCount;
   let shadowTexture, shelterTexture, surfaceTexture, photoTexture, leafTexture, groundTexture, areolesTexture;
   let photoStep = 0, generation = 0;
   let shadowSize = 0, dustCount = 0, returnCount = 0, width = 0, height = 0, density = 1;
   let chapter = 0, reduced = motion.matches, request = 0, last = 0, time = 0;
-  let yaw = 0, pitch = 0, wantedYaw = 0, wantedPitch = 0;
+  let rootTrace = null;
   let pointerX = 0, pointerY = 0, driftX = 0, driftY = 0;
   let lost = false, ready = false, sized = false, changed = true;
   let arrivalTime, arrivalDone = false;
@@ -486,7 +569,7 @@
     const vs = compile(vertex, gl.VERTEX_SHADER), fs = compile(fragment, gl.FRAGMENT_SHADER);
     gl.attachShader(id, vs);
     gl.attachShader(id, fs);
-    ["aPosition", "aNormal", "aColor", "aMaterial", "aSurfaceUV"].forEach((name, i) => gl.bindAttribLocation(id, i, name));
+    ["aPosition", "aNormal", "aColor", "aMaterial", "aSurfaceUV", "aHinge"].forEach((name, i) => gl.bindAttribLocation(id, i, name));
     gl.linkProgram(id);
     gl.deleteShader(vs);
     gl.deleteShader(fs);
@@ -624,7 +707,31 @@
     return texture;
   }
 
-  function surveyReturns() {
+  function petioleFrames() {
+    const hinges = new Float32Array(4*model.materials.length);
+    for (const {first,count,base,axis,flush} of model.leafFrames) {
+      // Two full turns distinguish the emerging shoot while preserving its angle.
+      const direction = Math.atan2(axis[2],axis[0]) + (flush ? 4*Math.PI : 0);
+      for (let i=first; i<first+count; i++) {
+        const j=4*i;
+        hinges[j]=base[0]; hinges[j+1]=base[1]; hinges[j+2]=base[2]; hinges[j+3]=direction;
+      }
+    }
+    return hinges;
+  }
+
+  function makeTrail(points) {
+    const vertices = [];
+    for (let i=0; i<points.length; i++) {
+      const before=points[Math.max(0,i-1)], after=points[Math.min(i+1,points.length-1)];
+      const tangent=after.map((v,k) => v-before[k]);
+      for (const side of [-1,1]) vertices.push(...points[i], ...tangent, side, i/(points.length-1));
+    }
+    trailCount=vertices.length/8;
+    return buffer(new Float32Array(vertices));
+  }
+
+  function surveyReturns(hinges) {
     const points = [];
     const {positions,normals,colors,indices,materials,surfaceUVs} = model;
     let seed=0xf147a2;
@@ -658,9 +765,10 @@
         }
         const along=materials[a]===1 ? wa*surfaceUVs[a*2+1]+wb*surfaceUVs[b*2+1]+wc*surfaceUVs[c*2+1] : 0;
         points.push(along,random());
+        for(let k=0;k<4;k++) points.push(hinges[a*4+k]);
       }
     }
-    returnCount = points.length / 11;
+    returnCount = points.length / 15;
     return buffer(new Float32Array(points));
   }
 
@@ -756,11 +864,12 @@
     if (!gl) gl = canvas.getContext("webgl", options);
     if (!gl || !window.SproutlyTreeCamera || !window.SproutlyTreeModel) throw new Error("Tree rendering unavailable");
     derivatives = webGL2 || Boolean(gl.getExtension("OES_standard_derivatives"));
-    mesh = program(meshVertex, meshFragment, "uVP uLightVP uTime uWind uOpening uEye uSun uShadow uShelter uSurface uPhoto uLeaf uGroundDetail uAreoles uPhotoStep uTexel uRoot uField uChapter");
+    mesh = program(meshVertex, meshFragment, "uVP uLightVP uTime uWind uOpening uUnfurl uEye uSun uShadow uShelter uSurface uPhoto uLeaf uGroundDetail uAreoles uPhotoStep uTexel uRoot uRootLamp uField uChapter");
     depth = program(shadowVertex, shadowFragment, "uLightVP");
-    floor = program(groundVertex, groundFragment, "uVP uRoot uVisibility");
+    floor = program(groundVertex, groundFragment, "uVP uVisibility");
     dust = program(pollenVertex, pollenFragment, "uVP uTime uDensity");
-    returns = program(returnsVertex, returnsFragment, "uVP uTime uWind uOpening uField uScatter uDensity");
+    returns = program(returnsVertex, returnsFragment, "uVP uTime uWind uOpening uUnfurl uField uScatter uDensity");
+    trail = program(trailVertex,trailFragment,"uVP uViewport uTip uMarker uDensity uTrace");
     lensTarget=null;
     const depthTexture = webGL2 || gl.getExtension("WEBGL_depth_texture");
     lens = depthTexture ? program(lensVertex,lensFragment,"uImage uDepth uPixel uFocus uAperture") : null;
@@ -770,9 +879,11 @@
       throw new Error("32-bit mesh indices unavailable");
     }
     indexType = model.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+    const hinges = petioleFrames();
     meshBuffers = {
       position: buffer(model.positions), normal: buffer(model.normals),
-      color: buffer(model.colors), material: buffer(model.materials), surfaceUV: buffer(model.surfaceUVs)
+      color: buffer(model.colors), material: buffer(model.materials), surfaceUV: buffer(model.surfaceUVs),
+      hinge: buffer(hinges)
     };
     indexBuffer = buffer(model.indices, gl.ELEMENT_ARRAY_BUFFER);
     groundBuffer = buffer(new Float32Array([-6,-1.88,-6, 6,-1.88,-6, -6,-1.88,6, 6,-1.88,6]));
@@ -784,7 +895,8 @@
     }
     dustCount = grains.length / 6;
     dustBuffer = buffer(new Float32Array(grains));
-    returnsBuffer = surveyReturns();
+    returnsBuffer = surveyReturns(hinges);
+    trailBuffer = makeTrail(model.rootTrail.points);
     surfaceTexture = makeSurfaceTexture();
     areolesTexture = leafAreoles();
     generation++;
@@ -857,43 +969,43 @@
   function paint(now) {
     request = 0;
     if (document.hidden || lost) return;
-    const turning=Math.abs(wantedYaw-yaw)+Math.abs(wantedPitch-pitch)>.0005;
-    if (!reduced && last && now-last < (changed || turning || !arrivalDone ? 15 : 31)) return schedule();
+    if (!reduced && last && now-last < (changed || !arrivalDone ? 15 : 31)) return schedule();
     if (!sized) measure();
     if (!sized) return;
     const dt = last ? Math.min(.075, (now - last) / 1000) : .032;
     last = now;
     if (!reduced) time += dt;
     const ease = reduced ? 1 : 1 - Math.exp(-dt * 9);
-    yaw += (wantedYaw - yaw) * ease;
-    pitch += (wantedPitch - pitch) * ease;
     driftX += (pointerX - driftX) * ease;
     driftY += (pointerY - driftY) * ease;
     const progress = reduced ? Math.round(chapter) : chapter, aspect = width / height;
-    const pose = window.SproutlyTreeCamera.sample(progress, aspect);
+    const pose = window.SproutlyTreeCamera.sample(progress, aspect, rootTrace);
     if (arrivalTime===undefined) {
       arrivalTime=now;
       if (scrollY>4 || (location.hash && location.hash!=="#grove")) arrivalDone=true;
     }
     if (reduced || progress>.018 || now-arrivalTime>=1450) arrivalDone=true;
     const arriving = !arrivalDone;
-    const reveal = arriving ? smooth(0,1450,now-arrivalTime) : smooth(2.40,2.90,progress);
+    const reveal = arriving ? smooth(0,1450,now-arrivalTime) : smooth(2.58,2.94,progress);
     const survey = reduced ? 0 : smooth(.44,.72,progress)*(1-smooth(1.48,1.85,progress));
     const record = .64+.36*pose.scan;
-    const plate = arriving ? 1 : reduced ? 0 : smooth(2.24,2.48,progress)*(1-smooth(2.86,2.97,progress));
+    const plate = arriving ? 1 : reduced ? 0 : smooth(2.51,2.65,progress)*(1-smooth(2.89,2.97,progress));
     const section = new Float32Array([
       (arriving ? -.54 : -2.38)*(1-reveal) + 8.52*reveal, plate,
       6.2 - 5.58*smooth(.48,1.46,progress) - 1.72*smooth(1.33,1.91,progress), survey*record
     ]);
     const crownFlex = reduced ? 0 : smooth(.15,.48,progress)*(1-smooth(.60,.98,progress));
-    const inspect = smooth(1.4, 1.87, progress) * (1 - smooth(2.12, 2.72, progress));
-    const offset = pose.eye.map((v, i) => v - pose.target[i]);
-    const distance = Math.hypot(...offset);
+    const unfurl = reduced ? 1 : smooth(2.355,2.505,progress);
+    const traceValue = rootTrace ?? 0;
+    const traceStrength = smooth(1.47,1.66,progress)*(1-smooth(2.25,2.38,progress))*
+      (rootTrace === null ? .57 : 1);
+    const trailPoints = model.rootTrail.points;
+    const cursor = traceValue*(trailPoints.length-1);
+    const index = Math.min(Math.floor(cursor),trailPoints.length-2);
+    const tip = trailPoints[index].map((v,k) => v+(trailPoints[index+1][k]-v)*(cursor-index));
+    const distance = Math.hypot(...pose.eye.map((v,i) => v-pose.target[i]));
     const groveLook = reduced ? 0 : 1 - smooth(.35,.98,progress);
-    const azimuth = Math.atan2(offset[0], offset[2]) + yaw * inspect + (reduced ? 0 : driftX * (.018 + .034 * groveLook));
-    const elevation = clamp(Math.asin(offset[1] / distance) + pitch * inspect + (reduced ? 0 : driftY * (.010 + .016 * groveLook)), -1.39, 1.39);
-    const horizontal = distance * Math.cos(elevation);
-    const eye = [pose.target[0] + horizontal*Math.sin(azimuth), pose.target[1] + distance*Math.sin(elevation), pose.target[2] + horizontal*Math.cos(azimuth)];
+    const eye = [pose.eye[0]+driftX*.049*distance*groveLook,pose.eye[1]+driftY*.023*distance*groveLook,pose.eye[2]];
     const vp = multiply(perspective(pose, aspect), view(eye, pose.target, reduced ? 0 : pose.roll || 0));
     const aperture = reduced ? 0 : pose.aperture || 0;
     const useLens = Boolean(lensTarget && aperture>.015);
@@ -904,7 +1016,6 @@
     gl.depthMask(false);
     gl.useProgram(floor.id);
     gl.uniformMatrix4fv(floor.u.uVP, false, vp);
-    gl.uniform1f(floor.u.uRoot, pose.rootLight);
     gl.uniform1f(floor.u.uVisibility, smooth(-1.8, -.25, eye[1]));
     attribute(0, groundBuffer, 3);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -919,9 +1030,11 @@
     gl.uniform1f(mesh.u.uTime, reduced ? 0 : time);
     gl.uniform1f(mesh.u.uWind, reduced ? 0 : pose.wind);
     gl.uniform1f(mesh.u.uOpening, crownFlex);
+    gl.uniform1f(mesh.u.uUnfurl, unfurl);
     gl.uniform4fv(mesh.u.uField, section);
     gl.uniform1f(mesh.u.uChapter, progress);
     gl.uniform1f(mesh.u.uRoot, pose.rootLight);
+    gl.uniform4f(mesh.u.uRootLamp,tip[0],tip[1],tip[2],traceStrength);
     gl.uniform1f(mesh.u.uTexel, shadowSize ? 1 / shadowSize : 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, shadowTexture);
@@ -949,6 +1062,7 @@
     attribute(0, meshBuffers.position, 3); attribute(1, meshBuffers.normal, 3);
     attribute(2, meshBuffers.color, 3); attribute(3, meshBuffers.material, 1, gl.UNSIGNED_BYTE);
     attribute(4, meshBuffers.surfaceUV, 2);
+    attribute(5, meshBuffers.hinge, 4);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
     gl.drawElements(gl.TRIANGLES, model.indices.length, indexType, 0);
 
@@ -966,12 +1080,28 @@
       gl.uniform1f(returns.u.uTime, reduced ? 0 : time);
       gl.uniform1f(returns.u.uWind, reduced ? 0 : pose.wind);
       gl.uniform1f(returns.u.uOpening, crownFlex);
+      gl.uniform1f(returns.u.uUnfurl, unfurl);
       gl.uniform4fv(returns.u.uField,section);
       gl.uniform1f(returns.u.uScatter,arriving ? (1-reveal) : .25);
       gl.uniform1f(returns.u.uDensity, density);
-      attribute(0,returnsBuffer,3,gl.FLOAT,44,0); attribute(1,returnsBuffer,3,gl.FLOAT,44,12);
-      attribute(2,returnsBuffer,3,gl.FLOAT,44,24); attribute(4,returnsBuffer,2,gl.FLOAT,44,36);
+      attribute(0,returnsBuffer,3,gl.FLOAT,60,0); attribute(1,returnsBuffer,3,gl.FLOAT,60,12);
+      attribute(2,returnsBuffer,3,gl.FLOAT,60,24); attribute(4,returnsBuffer,2,gl.FLOAT,60,36);
+      attribute(5,returnsBuffer,4,gl.FLOAT,60,44);
       gl.drawArrays(gl.POINTS, 0, returnCount);
+    }
+    if (traceStrength>.001) {
+      gl.useProgram(trail.id);
+      gl.uniformMatrix4fv(trail.u.uVP,false,vp);
+      gl.uniform2f(trail.u.uViewport,width,height);
+      gl.uniform1f(trail.u.uDensity,density);
+      gl.uniform3fv(trail.u.uTip,tip);
+      gl.uniform2f(trail.u.uTrace,traceValue,traceStrength);
+      gl.uniform1f(trail.u.uMarker,0);
+      attribute(0,trailBuffer,3,gl.FLOAT,32,0); attribute(1,trailBuffer,3,gl.FLOAT,32,12);
+      attribute(4,trailBuffer,2,gl.FLOAT,32,24);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,trailCount);
+      gl.uniform1f(trail.u.uMarker,1);
+      gl.drawArrays(gl.POINTS,0,1);
     }
     if (useLens) develop(pose.focusDepth || distance,aperture);
     gl.depthMask(true);
@@ -1018,10 +1148,11 @@
     if (sameStillPose) return;
     invalidate();
   });
-  window.addEventListener("grove:orbit", ({detail}) => {
-    if (!detail || !Number.isFinite(detail.yaw) || !Number.isFinite(detail.pitch)) return;
-    wantedYaw = clamp(detail.yaw, -Math.PI, Math.PI);
-    wantedPitch = clamp(detail.pitch, -.55, .55);
+  window.addEventListener("grove:root-trace", ({detail}) => {
+    if (!detail || !Number.isFinite(detail.value)) return;
+    const next = detail.active ? clamp(detail.value,0,1) : null;
+    if (next === rootTrace) return;
+    rootTrace = next;
     invalidate();
   });
   window.addEventListener("pointermove", event => {

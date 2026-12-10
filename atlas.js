@@ -14,7 +14,6 @@
   const clamp = value => Math.max(0,Math.min(1,value));
   const ease = value => { const t = clamp(value); return t*t*(3-2*t); };
   let offsets = [];
-  let staged = false;
   let active = -1;
   let pending = 0;
   let position;
@@ -53,8 +52,21 @@
   }
 
   function showChapter(progress) {
+    if (manualTrace && (progress < 1.64 || progress > 2.37)) {
+      manualTrace = false;
+      pauseTrace();
+      setTrace(0, false);
+    } else if (playFrame && (progress < 1.82 || progress > 2.22)) {
+      pauseTrace();
+    }
+    if (!manualTrace) {
+      const following = !motion.matches && progress > 2.015 && progress < 2.37;
+      const value = following ? ease((progress - 2.015) / .218) : 0;
+      if (following !== isTracing || value !== trace) setTrace(value, following);
+    }
     const current = Math.round(progress);
     chapters.forEach((section, index) => {
+      const staged = section.classList.contains("staged-chapter");
       const travel = progress - index;
       const depart = travel > 0;
       const ink = staged ? (motion.matches ? Number(index === current)
@@ -89,8 +101,12 @@
   }
   function measure() {
     offsets = chapters.map(section => section.offsetTop);
-    staged = chapters.every(section => section.querySelector(".spread").offsetHeight <= window.innerHeight + 2);
-    root.classList.toggle("atlas-stage",staged);
+    const fits = chapters.map(section => section.querySelector(".spread").offsetHeight <= window.innerHeight + 2);
+    chapters.forEach((section, i) => {
+      section.classList.toggle("staged-chapter", fits[i]);
+      section.classList.toggle("reading-chapter", !fits[i]);
+    });
+    root.classList.toggle("atlas-stage", fits.every(Boolean));
     onScroll();
   }
   window.addEventListener("scroll", onScroll, { passive: true });
@@ -148,42 +164,70 @@
     }
   });
 
-  const surface = document.querySelector(".orbit-surface");
-  let yaw = 0;
-  let pitch = 0;
-  let drag = null;
-  function orbit(nextYaw, nextPitch) {
-    yaw = Math.max(-Math.PI, Math.min(Math.PI, nextYaw));
-    pitch = Math.max(-.36, Math.min(.36, nextPitch));
-    window.dispatchEvent(new CustomEvent("grove:orbit", { detail: { yaw, pitch } }));
+  const range = document.getElementById("root-range");
+  const landmark = document.getElementById("root-landmark");
+  const play = document.getElementById("root-play");
+  const playIcon = play.querySelector("use");
+  let trace = 0, isTracing = false, manualTrace = false, playFrame = 0;
+  let stations;
+  function landmarks() {
+    if (!stations) {
+      const s = window.SproutlyTreeModel.create().rootTrail.stops;
+      stations = [[0,"Root collar"],[s.lip * .21,"Buttress"],[s.lip,"Soil edge"],
+        [s.fork,"Root fork"],[s.feeder,"Feeder root"],[1,"Root tip"]];
+    }
+    return stations;
   }
-  document.querySelector("#orbit-left").addEventListener("click", () => orbit(yaw - Math.PI / 7, pitch));
-  document.querySelector("#orbit-right").addEventListener("click", () => orbit(yaw + Math.PI / 7, pitch));
-  document.querySelector(".orbit-controls").addEventListener("keydown", event => {
-    if (event.key === "Home") { event.preventDefault(); orbit(0, 0); return; }
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    orbit(yaw + (event.key === "ArrowLeft" ? -.18 : .18), pitch);
-  });
-  surface.addEventListener("pointerdown", event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    drag = { x: event.clientX, y: event.clientY, yaw, pitch, id: event.pointerId };
-    surface.setPointerCapture(event.pointerId);
-    surface.classList.add("dragging");
-  });
-  surface.addEventListener("pointermove", event => {
-    if (!drag || drag.id !== event.pointerId) return;
-    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
-    if (event.pointerType === "touch" && Math.abs(dy) > Math.abs(dx)) return;
-    orbit(drag.yaw + dx / Math.max(200, surface.clientWidth) * Math.PI,
-      drag.pitch - dy / Math.max(200, surface.clientHeight) * .7);
-  });
-  function release(event) {
-    if (drag?.id !== event.pointerId) return;
-    drag = null;
-    surface.classList.remove("dragging");
+  function updatePlay() {
+    let label = trace > 0 ? "Resume root trace" : "Play root trace";
+    if (motion.matches) label = trace >= 1 ? "Return to root collar" : "Next root landmark";
+    else if (playFrame) label = "Pause root trace";
+    else if (trace >= 1) label = "Replay root trace";
+    play.setAttribute("aria-label", label);
+    play.title = label;
+    playIcon.setAttribute("href", playFrame ? "#icon-pause" : trace >= 1 ? "#icon-replay" : "#icon-play");
   }
-  surface.addEventListener("pointerup", release);
-  surface.addEventListener("pointercancel", release);
-  surface.addEventListener("lostpointercapture", release);
+  function setTrace(value, active = true) {
+    trace = clamp(value);
+    isTracing = active;
+    const percent = Math.round(100 * trace);
+    const name = landmarks().filter(([at]) => trace >= at).at(-1)[1];
+    if (landmark.textContent !== name) landmark.textContent = name;
+    if (range.valueAsNumber !== percent) range.value = percent;
+    range.style.setProperty("--traced", percent + "%");
+    range.setAttribute("aria-valuetext", name + ", " + percent + "%");
+    window.dispatchEvent(new CustomEvent("grove:root-trace", { detail: { value: trace, active } }));
+    if (!playFrame) updatePlay();
+  }
+  function pauseTrace() {
+    cancelAnimationFrame(playFrame);
+    playFrame = 0;
+    updatePlay();
+  }
+  range.addEventListener("input", () => {
+    manualTrace = true;
+    pauseTrace();
+    setTrace(range.valueAsNumber / 100);
+  });
+  play.addEventListener("click", () => {
+    manualTrace = true;
+    if (playFrame) return pauseTrace();
+    if (motion.matches) {
+      const next = landmarks().find(([at]) => at > trace);
+      return setTrace(next ? next[0] : 0);
+    }
+    if (trace >= 1) setTrace(0);
+    const initial = trace, started = performance.now();
+    function advanceTrace(now) {
+      setTrace(initial + (now - started) / 9000);
+      if (trace < 1) playFrame = requestAnimationFrame(advanceTrace);
+      else pauseTrace();
+    }
+    playFrame = requestAnimationFrame(advanceTrace);
+    updatePlay();
+  });
+  motion.addEventListener("change", pauseTrace);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pauseTrace(); });
+  document.addEventListener("toggle", event => { if (event.target.matches("dialog[open]")) pauseTrace(); }, true);
+  updatePlay();
 })();

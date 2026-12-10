@@ -12,18 +12,18 @@ npm run demo:landing
 
 - **The grove** opens with a brief assembly of the fig from surface points. The specimen marker opens a field note. Scrolling takes the lens up to a bunch of figs and across the veins of an adjacent leaf.
 - **Tree record** holds on the main fork as a survey line descends the wood. The lens passes a healed branch scar, then pitches over the moss toward an exposed buttress. Labels track the actual surfaces during the close-ups.
-- **Ecosystem** settles at the soil line. Drag across the roots or use the rotation buttons to inspect them. The arrow keys turn the tree while either button has focus. Home resets the inspection angle.
-- **Impact** circles up the far side of the tree. The camera pulls back while a point study resolves into leaves, bark and soil against the returning valley.
+- **Ecosystem** settles beside the cutaway. Keep scrolling to follow an amber trace from the root collar, over the soil edge and out to a feeder tip. The camera tracks along the root with a level horizon. The **Follow the root** control also plays, pauses or scrubs the trace. Its slider supports arrow keys, Home and End.
+- **Impact** begins with a climb from the collar to a copper-colored shoot. Three young blades unfold as the lens moves past the bud. Scrolling back folds them into place. The camera pulls out to reveal the full fig against the valley.
 
-Scroll, touch, keyboard navigation, the chapter dial and chapter links all feed the same reversible camera path. The film, dashboard, evidence and participation links lead to their public destinations. Forest sound is opt-in.
+Scroll, touch, keyboard navigation, the chapter dial and chapter links all feed the same reversible camera path. The film, dashboard, evidence and participation links lead to their public destinations. When forest sound is enabled, wind and bird calls soften at the soil line and brighten again in the crown.
 
 ## How the scene works
 
-`tree-model.js` builds and caches a single indexed mesh. The main limbs and buttresses join in one continuous wood surface. The branches carry curved leaf fans and pear-shaped figs with recessed eyes. Ferns, seedlings and chipped slate steps share the same cutaway plot. The proportions follow the dashboard tree-growth artwork and the fruit palette comes from the Canopy inventory. [Tree-growth artwork](../../public/images/canopy-tree-growth.webp) · [Inventory fig](../canopy-demo/assets/fig.png)
+`tree-model.js` builds and caches a single indexed mesh. The main limbs and buttresses join in one continuous wood surface. Mature leaf fans surround bronze shoots with curled stipules. Ripe figs have recessed eyes, shallow ribs and small pale lenticels. The root trail samples the exposed surface at even distances from collar to feeder tip. The proportions and fruit palette follow the Canopy dashboard. [Tree-growth artwork](../../public/images/canopy-tree-growth.webp) · [Inventory fig](../canopy-demo/assets/fig.png)
 
-`tree-camera.js` interpolates lens, bearing, framing and focus between named places on the mesh. Desktop and portrait use the same route. `tree-world.js` renders the model, its surface samples and its annotations through the same camera. A depth-aware lens pass softens surfaces in front of and behind the focus plane on compatible devices. Blade tips flex around their petioles. The leaf faces, slate, moss and bark fissures carry detail sampled from the dashboard artwork.
+`tree-camera.js` interpolates lens, bearing, framing and focus between named places on the mesh. Desktop and portrait use the same route. `tree-world.js` renders the model, its surface samples and its annotations through the same camera. A depth-aware lens pass softens surfaces in front of and behind the focus plane on compatible devices. A breeze moves across the crown. Each blade bends around its own petiole, carrying its veins with it. The trace lights the nearby bark and soil and passes behind foreground objects.
 
-`tree-fallback.js` samples points directly from the same mesh when WebGL is unavailable. It uses the same camera and root controls. The still poster is a render of the model for first paint and browsers with scripting disabled. Reduced motion uses a stationary pose for each chapter. Frame loops pause in hidden tabs.
+`tree-fallback.js` samples points directly from the same mesh when WebGL is unavailable. It uses the same camera and root controls and concentrates samples around the close-ups. The still poster is a render of the model for first paint and browsers with scripting disabled. Reduced motion uses a stationary pose for each chapter. The play button steps between root landmarks in that mode. Frame loops pause in hidden tabs.
 
 ## Design references
 
@@ -31,7 +31,7 @@ In the Igloo recording the subject appears before the ground resolves around it.
 
 The wordmark, forest greens, mint controls, Inter type and italic serif accents follow the [Canopy dashboard demo](../canopy-demo/). The story and participation links come from [Sproutly](https://sproutlyrwa.com/). Figures shown in Impact are a December 2026 snapshot of the [transparency page](https://sproutlyrwa.com/transparency). The modeled fig is an illustrative specimen.
 
-Poteto’s **Experience First** guided the reading holds between camera moves. **Prove It Works** guided the frame-by-frame comparison and the desktop and portrait checks of focus, scrolling, root rotation and graphics recovery.
+Poteto’s **Experience First** guided the reading holds between camera moves. **Prove It Works** guided the desktop and portrait checks of focus, the root trace, reverse scrolling and graphics recovery.
 
 <details><summary>Valley image provenance</summary>
 
