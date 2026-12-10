@@ -53,13 +53,54 @@
     ["bearing", "tilt", "height", "phone", "fov", "shift", "roll", "aperture"]
       .map(key => [key, curve(shot => shot[key])])
   );
-  let focus, trail;
+  let focus, rootNetwork, surveyFrame;
+
+  // Fit the planted roots in the free part of the page at the survey's fixed
+  // bearing. A near feeder needs more room on screen than a far one of equal size.
+  function frameRootSystem(aspect, portrait) {
+    if (surveyFrame?.aspect === aspect) return surveyFrame;
+    const soilShot = shots.find(shot => shot.aim === "crossSection");
+    const yaw = soilShot.bearing * radians, tilt = soilShot.tilt * radians;
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const up = [-Math.sin(yaw)*Math.sin(tilt), Math.cos(tilt), -Math.cos(yaw)*Math.sin(tilt)];
+    const back = [Math.sin(yaw)*Math.cos(tilt), Math.sin(tilt), Math.cos(yaw)*Math.cos(tilt)];
+    const axes = [right, up, back];
+    const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+    const tan = Math.tan(soilShot.fov * radians / 2);
+    const slopes = [tan * aspect * lerp(.51, .90, portrait), tan * lerp(.52, .245, portrait)];
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+    const negativeEdge = [-Infinity, -Infinity], positiveEdge = [-Infinity, -Infinity];
+    for (const path of rootNetwork.paths) {
+      for (const point of path.points) {
+        if (path.kind === "aerial" && point[1] > rootNetwork.bounds.max[1]) continue;
+        const v = axes.map(axis => dot(point, axis));
+        for (let k = 0; k < 3; k++) {
+          low[k] = Math.min(low[k], v[k]);
+          high[k] = Math.max(high[k], v[k]);
+        }
+        for (let k = 0; k < 2; k++) {
+          negativeEdge[k] = Math.max(negativeEdge[k], v[2] - v[k]/slopes[k]);
+          positiveEdge[k] = Math.max(positiveEdge[k], v[2] + v[k]/slopes[k]);
+        }
+      }
+    }
+    const center = low.map((a, k) => (a + high[k]) / 2);
+    const target = [0, 1, 2].map(k =>
+      center[0]*right[k] + center[1]*up[k] + center[2]*back[k]);
+    let distance = 0;
+    for (let k = 0; k < 2; k++) {
+      const offset = center[k]/slopes[k];
+      distance = Math.max(distance, Math.max(negativeEdge[k]+offset, positiveEdge[k]-offset) - center[2]);
+    }
+    surveyFrame = { aspect, target, height: 2 * distance * tan };
+    return surveyFrame;
+  }
 
   function sample(progress, aspect, trace = null) {
     if (!focus) {
       const model = window.SproutlyTreeModel.create();
-      trail = model.rootTrail.points;
-      const marks = { grove: [0,2.23,0], crossSection: [1.65,-.35,-.23], collar: trail[0], ...model.anchors };
+      rootNetwork = model.rootNetwork;
+      const marks = { grove: [0,2.23,0], crossSection: [1.65,-.35,-.23], collar: rootNetwork.paths[0].points[0], ...model.anchors };
       focus = [0,1,2].map(axis => curve(shot => marks[shot.aim][axis]));
     }
     const p = clamp(Number.isFinite(progress) ? progress : 0, 0, 3);
@@ -77,19 +118,13 @@
     let height = Math.max(get("height") * lerp(1, 1.68, portrait), get("phone") / ratio)
       * (1 + .27 * closing * portrait);
     const target = focus.map(axis => axis(i, t, step));
-    // Pan down the exposed surface in world coordinates. The lens retains the
-    // horizon of the cutaway even as it follows a root over the edge of the soil.
+    let spread = 0;
     if (Number.isFinite(trace)) {
-      const value = clamp(trace, 0, 1);
-      const cursor = value * (trail.length - 1);
-      const index = Math.min(trail.length - 2, Math.floor(cursor));
-      const gate = ease(clamp((p - 1.70) / .23, 0, 1)) * (1 - ease(clamp((p - 2.17) / .18, 0, 1)));
-      const follow = gate * ease(clamp(value / .29, 0, 1));
-      for (let axis = 0; axis < 3; axis++) {
-        const point = lerp(trail[index][axis], trail[index + 1][axis], cursor - index);
-        target[axis] = lerp(target[axis], point, follow);
-      }
-      height = lerp(height, Math.max(2.55, 2.2 / ratio), follow * (.52 + .48 * value));
+      const gate = ease(clamp((p - 1.70) / .23, 0, 1)) * (1 - ease(clamp((p - 2.25) / .11, 0, 1)));
+      spread = gate * ease(clamp(trace / .84, 0, 1));
+      const wide = frameRootSystem(ratio, portrait);
+      for (let axis = 0; axis < 3; axis++) target[axis] = lerp(target[axis], wide.target[axis], spread);
+      height = lerp(height, wide.height, spread);
     }
     const fov = get("fov");
     const distance = height / (2 * Math.tan(fov * radians / 2));
@@ -106,7 +141,8 @@
         target[2] + Math.cos(bearing) * horizontal
       ],
       target, fov,
-      shift: [lerp(get("shift"), 0, portrait), lerp(.015, .39 + .16 * closing - .28 * flight, portrait)],
+      shift: [lerp(get("shift"), 0, portrait),
+        lerp(lerp(.015, .39 + .16 * closing - .28 * flight, portrait), lerp(.045, .50, portrait), spread)],
       roll: get("roll") * radians * lerp(1,.58,portrait), aperture: get("aperture"), focusDepth: distance,
       wind: .27 + .26 * flight, scan: survey, rootLight: .13 + .87 * soil
     };

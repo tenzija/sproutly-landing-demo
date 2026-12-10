@@ -136,7 +136,7 @@
     VARY float vMaterial;
     VARY vec2 vSurfaceUV;
     uniform vec3 uEye, uSun;
-    uniform vec4 uRootLamp;
+    uniform vec4 uRootLamps[4];
     uniform sampler2D uShadow, uSurface, uPhoto, uLeaf, uShelter, uGroundDetail, uAreoles;
     uniform float uTexel, uPhotoStep, uRoot, uChapter;
     ${fieldSection}
@@ -195,8 +195,15 @@
         vec4 bark = SAMPLE(uSurface, vSurfaceUV * scale);
         float lichen = noise(vWorld * vec3(3.2, 2.7, 3.2));
         float fissure = SAMPLE(uGroundDetail,vSurfaceUV*vec2(2.0,.73)).b;
-        base *= .52 + .83 * bark.r + .14 * smoothstep(.38, .68, bark.r);
-        base *= (.32 + 1.25 * fissure) * vec3(1.04,.95,.87);
+        float mature = vMaterial < .5 ? 1.0-smoothstep(3.1,5.2,length(vWorld.xz)) : .15;
+        float distant = smoothstep(3.1,10.5,length(uEye-vWorld));
+        float chalk = mature*(.46+.40*distant);
+        float ash = dot(base,vec3(.27,.60,.13));
+        float weathering = noise(vWorld*vec3(1.36,1.02,1.36)+vec3(2.7,3.0,-1.2));
+        vec3 patina = mix(vec3(1.09,1.02,.90),vec3(.94,1.02,.92),smoothstep(.30,.68,weathering));
+        base = mix(base,(ash*.89+.058)*patina,chalk);
+        base *= mix(.52+.83*bark.r+.14*smoothstep(.38,.68,bark.r),.77+.42*bark.r,chalk);
+        base *= mix(.32+1.25*fissure,.68+.64*fissure,chalk);
         base += vec3(.072,.066,.050)*smoothstep(.55,.78,fissure)*smoothstep(.40,.65,lichen);
         float moss = smoothstep(.48,.69,lichen + .19*(fissure-.5)) * (.32+.68*max(n.y,0.0))
           * (1.0 - smoothstep(.6, 3.7, vWorld.y));
@@ -208,7 +215,7 @@
           float h = SAMPLE(uPhoto,st).r;
           float sx = SAMPLE(uPhoto,st+dx).r - h;
           float sy = SAMPLE(uPhoto,st+dy).r - h;
-          base *= .25 + 1.40 * h;
+          base *= mix(.25+1.40*h,.74+.52*h,chalk);
           base += vec3(.05,.053,.043) * smoothstep(.48,.77,h);
           n = normalize(n - tangentU * clamp(sx * 2.4,-.32,.32) - tangentV * clamp(sy * 1.9,-.23,.23));
         }
@@ -299,30 +306,36 @@
       vec3 color = base * light;
       if (abs(vMaterial-2.0)<.4) color *= 1.0-.37*earth;
       if (abs(vMaterial-4.0)<.4) color += vec3(.115,.073,.026)*earth*rake;
-      if (uRootLamp.w > .0 && vWorld.y < 2.0) {
-        vec3 toLamp = uRootLamp.xyz-vWorld;
-        float d2 = dot(toLamp,toLamp);
-        float spill = max(0.0,1.0-8.0*d2)/(1.0+84.0*d2);
-        float grazing = max(0.0,dot(n,toLamp)*inversesqrt(.001+d2));
-        color += (base+vec3(.11,.075,.026))*vec3(1.0,.59,.16)*spill*(.68+.64*grazing)*uRootLamp.w;
+      if (uChapter > 1.47 && uChapter < 2.38 && vWorld.y < 2.0) {
+        float glow = 0.0;
+        for (int i=0; i<4; i++) {
+          vec3 delta = uRootLamps[i].xyz-vWorld;
+          float d2 = dot(delta,delta);
+          float falloff = max(0.0,1.0-5.0*d2)/(1.0+62.0*d2);
+          float grazing = max(0.0,dot(n,delta)*inversesqrt(.003+d2));
+          glow += uRootLamps[i].w*falloff*(.66+.57*grazing);
+        }
+        color += (base+vec3(.12,.073,.025))*vec3(1.0,.61,.20)*min(1.25,glow);
       }
 
       // Transmitted light at the leaf edge and a warm glint on sun-facing bark.
       float rim = pow(1.0 - max(0.0, dot(n, eye)), 3.5);
       float top = smoothstep(3.1, 7.3, vWorld.y);
       if (leaf) {
-        float exposure = clamp(top * .41 + lit * .45 + length(vWorld.xz) * .038, 0.0, 1.0);
-        color *= mix(vec3(.50,.68,.82), vec3(.95,.92,.85), exposure);
+        float exposure = clamp(.21*top + .31*lit + .35*(1.0-shelter) + .025*length(vWorld.xz),0.0,1.0);
+        color *= mix(vec3(.49,.66,.64),vec3(.98,1.03,.92),exposure);
         // A broad wax highlight follows the curvature of the blade. The sampled
         // vein relief breaks it up in close views and averages away at a distance.
         float halfLight = max(0.0, dot(n, normalize(eye + uSun)));
-        float wax = .16*pow(halfLight,6.0) + pow(halfLight,18.0) + .65*pow(halfLight,52.0);
+        float wax = .12*pow(halfLight,7.0) + .69*pow(halfLight,21.0) + .36*pow(halfLight,53.0);
         wax *= (.12 + 1.45 * leafFace.r) * (.40 + .91 * leafFace.b) * (1.0 - .53 * leafFace.g) * (underside ? .22 : 1.0);
-        color += vec3(.37,.326,.226) * wax * (1.0+stipple*.63) * lit;
+        color += vec3(.34,.359,.282) * wax * (1.0+stipple*.63) * lit;
         float thin = (1.0-.65*leafFace.g)*max(-facing,0.0);
-        color += vec3(.25,.224,.072)*thin*pow(max(dot(-uSun,eye),0.0),2.8)*lit;
-        color += vec3(.15,.12,.035) * (rim * .34 + max(-facing, 0.0) * .26) * (.16 + .84 * lit);
-        color += vec3(.045,.040,.010) * top * lit;
+        float skylight = (1.0-shelter)*(.36+.64*lit);
+        float forwardScatter = pow(max(dot(-uSun,eye),0.0),1.8);
+        color += vec3(.26,.31,.096)*thin*(.19+.81*forwardScatter)*skylight;
+        color += vec3(.093,.13,.059)*rim*(.17+.83*exposure);
+        color += vec3(.015,.022,.010)*top*lit;
       } else if (fruit) {
         // The ripe fruit hangs below the crown. Broad reflected skylight lifts
         // its plum wax bloom, with one warm grazing edge along the skin.
@@ -332,7 +345,7 @@
         color += base*vec3(.77,.60,.79)*skyCard;
         color += vec3(.14,.107,.137)*bloom + vec3(.19,.11,.064)*rim*(.16+.84*lit);
       } else {
-        color += vec3(.085, .079, .053) * rim * (.25 + lit * .75);
+        color += (wood ? vec3(.043,.047,.040) : vec3(.085,.079,.053))*rim*(.25+.75*lit);
       }
       float h = sectionHeight(vWorld);
       float plate = unresolved(h);
@@ -401,55 +414,47 @@
       float r = length(gl_PointCoord - .5) * 2.0;
       OUTPUT = vec4(mix(vec3(.68,.88,.71), vec3(.97,.87,.55), vWarm), vOpacity * (1.0 - smoothstep(.2, 1.0, r)));
     }`;
-  // A constant-width strip follows the exposed surface. Its tangent is projected
-  // through the same lens as the root so the line keeps its weight through bends.
+  // Each vertex carries the time the survey reaches this point from the
+  // collar. Child paths share the arrival time of their parent's fork.
   const trailVertex = `
     ATTR vec3 aPosition, aNormal;
+    ATTR float aMaterial;
     ATTR vec2 aSurfaceUV;
     uniform mat4 uVP;
     uniform vec2 uViewport;
-    uniform vec3 uTip;
-    uniform float uMarker, uDensity;
-    VARY vec2 vTrail;
+    uniform float uBuried;
+    VARY vec3 vTrail;
     void main() {
       vec4 q = uVP * vec4(aPosition,1.0);
-      if (uMarker > .5) {
-        q = uVP * vec4(uTip,1.0);
-      } else {
-        vec4 dq = uVP * vec4(aNormal,0.0);
-        vec2 tangent = (dq.xy*q.w-q.xy*dq.w)*uViewport;
-        vec2 side = vec2(-tangent.y,tangent.x)/max(.00001,length(tangent));
-        q.xy += side * (9.0*aSurfaceUV.x/uViewport) * q.w;
-      }
-      q.z -= .000022*q.w;
+      vec4 dq = uVP * vec4(aNormal,0.0);
+      vec2 tangent = (dq.xy*q.w-q.xy*dq.w)*uViewport;
+      vec2 side = vec2(-tangent.y,tangent.x)/max(.00001,length(tangent));
+      float width = (8.6-1.77*min(3.0,aMaterial))*mix(1.0,.41,uBuried);
+      q.xy += side*(width*aSurfaceUV.x/uViewport)*q.w;
+      q.z -= .000018*q.w;
       gl_Position = q;
-      gl_PointSize = 20.0*uDensity;
-      vTrail = aSurfaceUV;
+      vTrail = vec3(aSurfaceUV,aMaterial);
     }`;
   const trailFragment = `
-    VARY vec2 vTrail;
+    VARY vec3 vTrail;
     uniform vec2 uTrace;
-    uniform float uMarker;
+    uniform float uBuried;
     void main() {
-      float strength = uTrace.y;
-      if (uMarker > .5) {
-        float r = length(gl_PointCoord-.5)*20.0;
-        float core = 1.0-smoothstep(1.15,2.2,r);
-        float ring = (1.0-smoothstep(.30,1.06,abs(r-4.55)))*.41;
-        float bloom = exp(-.057*r*r)*.46;
-        OUTPUT = vec4(mix(vec3(1.0,.64,.23),vec3(1.0,.96,.72),core),
-          (core+ring+bloom)*strength);
+      float age = uTrace.x-vTrail.y;
+      if (age < -.0035) discard;
+      float arrived = smoothstep(-.0035,.0035,age);
+      float front = 1.0-smoothstep(.0,.083,age);
+      float edge = abs(vTrail.x);
+      float core = 1.0-smoothstep(.055,.38,edge);
+      float halo = exp(-4.8*edge*edge);
+      float strength = arrived*uTrace.y*(1.0-.092*min(3.0,vTrail.z));
+      if (uBuried > .5) {
+        OUTPUT = vec4(.82,.47,.19,strength*(.23*core+.08*halo));
       } else {
-        float edge = abs(vTrail.x);
-        float finished = 1.0-smoothstep(-.002,.002,vTrail.y-uTrace.x);
-        float pulse = 1.0-smoothstep(.0,.115,uTrace.x-vTrail.y);
-        float dashes = smoothstep(.65,.83,cos(vTrail.y*213.63));
-        float core = 1.0-smoothstep(.055,.34,edge);
-        float halo = exp(-4.6*edge*edge);
-        vec3 wire = mix(vec3(.92,.59,.22),vec3(1.0,.91,.63),core*(.59+.41*pulse));
-        float ink = (.20*halo+.78*core)*(.80+.20*pulse);
-        float ahead = .26*dashes*core;
-        OUTPUT = vec4(wire,mix(ahead,ink,finished)*strength);
+        vec3 copper = mix(vec3(.80,.47,.16),vec3(1.0,.77,.40),core);
+        vec3 color = mix(copper,vec3(1.0,.95,.70),front*(.48+.52*core));
+        float ink = (.65+.22*front)*core+(.15+.32*front)*halo;
+        OUTPUT = vec4(color,strength*ink);
       }
     }`;
   const returnsVertex = `
@@ -536,7 +541,9 @@
   let gl, webGL2, derivatives, mesh, depth, floor, dust, returns, trail, lens;
   let lensTarget, lensTriangle;
   let model, meshBuffers, indexBuffer, indexType, groundBuffer, dustBuffer, returnsBuffer;
-  let trailBuffer, trailCount;
+  let trailBuffer, trailCount, majorTrailCount, lampPaths;
+  const rootLamps = new Float32Array(16);
+  let hasCanvasStencil, packedDepthType;
   let shadowTexture, shelterTexture, surfaceTexture, photoTexture, leafTexture, groundTexture, areolesTexture;
   let photoStep = 0, generation = 0;
   let shadowSize = 0, dustCount = 0, returnCount = 0, width = 0, height = 0, density = 1;
@@ -720,15 +727,63 @@
     return hinges;
   }
 
-  function makeTrail(points) {
-    const vertices = [];
-    for (let i=0; i<points.length; i++) {
-      const before=points[Math.max(0,i-1)], after=points[Math.min(i+1,points.length-1)];
-      const tangent=after.map((v,k) => v-before[k]);
-      for (const side of [-1,1]) vertices.push(...points[i], ...tangent, side, i/(points.length-1));
+  function makeTrails(paths) {
+    // Degenerate triangles separate the ribbons in one draw. The major
+    // paths occupy the prefix used for the dim impression through the soil.
+    const ordered = paths.slice().sort((a,b) => a.depth-b.depth);
+    trailCount = ordered.reduce((sum,path) => sum+2*path.points.length+2, -2);
+    const vertices = new Float32Array(9*trailCount);
+    let cursor = 0;
+    lampPaths = [];
+    majorTrailCount = 0;
+    for (const path of ordered) {
+      const {points,start,end,depth} = path;
+      const last = points.length-1;
+      if (depth<3) {
+        const tip = points[last];
+        const sector = (Math.floor(Math.atan2(tip[2],tip[0])/(.5*Math.PI)+4))%4;
+        lampPaths.push({path,sector});
+      }
+      const bridge = cursor;
+      if (bridge) {
+        vertices.copyWithin(cursor,cursor-9,cursor);
+        cursor+=18;
+      }
+      for (let i=0; i<=last; i++) {
+        const before = points[Math.max(0,i-1)], after = points[Math.min(last,i+1)];
+        const arrival = start+(end-start)*i/last;
+        for (let side=-1; side<=1; side+=2) {
+          for (let k=0;k<3;k++) vertices[cursor++]=points[i][k];
+          for (let k=0;k<3;k++) vertices[cursor++]=after[k]-before[k];
+          vertices[cursor++]=side;
+          vertices[cursor++]=arrival;
+          vertices[cursor++]=depth;
+        }
+      }
+      if (bridge) vertices.copyWithin(bridge+9,bridge+18,bridge+27);
+      if (depth<=1) majorTrailCount=cursor/9;
     }
-    trailCount=vertices.length/8;
-    return buffer(new Float32Array(vertices));
+    return buffer(vertices);
+  }
+
+  function lightRootFronts(progress, strength) {
+    rootLamps.fill(0);
+    if (strength<=.001) return;
+    // One advancing front per quadrant spills onto the surrounding bark
+    // and soil. Every fine root still gets its own moving crest in the strip.
+    for (const {path,sector} of lampPaths) {
+      if (progress<path.start || progress>path.end+.065) continue;
+      const weight = strength/(1+.42*path.depth)
+        * (path.start===0 ? 1 : smooth(path.start,path.start+.024,progress))
+        * (1-smooth(path.end,path.end+.065,progress));
+      const offset=sector*4;
+      if (weight<=rootLamps[offset+3]) continue;
+      const last=path.points.length-1;
+      const location=last*clamp((progress-path.start)/(path.end-path.start),0,1);
+      const i=Math.min(last-1,Math.floor(location)), t=location-i;
+      for(let k=0;k<3;k++) rootLamps[offset+k]=path.points[i][k]*(1-t)+path.points[i+1][k]*t;
+      rootLamps[offset+3]=weight;
+    }
   }
 
   function surveyReturns(hinges) {
@@ -790,10 +845,11 @@
     gl.bindTexture(gl.TEXTURE_2D,image);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     gl.bindTexture(gl.TEXTURE_2D,z);
-    gl.texImage2D(gl.TEXTURE_2D,0,webGL2?gl.DEPTH_COMPONENT16:gl.DEPTH_COMPONENT,w,h,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_SHORT,null);
+    gl.texImage2D(gl.TEXTURE_2D,0,webGL2?gl.DEPTH24_STENCIL8:gl.DEPTH_STENCIL,w,h,0,
+      gl.DEPTH_STENCIL,packedDepthType,null);
     gl.bindFramebuffer(gl.FRAMEBUFFER,frame);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,image,0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,z,0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_STENCIL_ATTACHMENT,gl.TEXTURE_2D,z,0);
     const complete=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     if (!complete) {
@@ -858,20 +914,22 @@
   }
 
   function setup() {
-    const options = { alpha: true, depth: true, antialias: true, stencil: false, powerPreference: "default" };
+    const options = { alpha: true, depth: true, antialias: true, stencil: true, powerPreference: "default" };
     gl = canvas.getContext("webgl2", options);
     webGL2 = Boolean(gl);
     if (!gl) gl = canvas.getContext("webgl", options);
     if (!gl || !window.SproutlyTreeCamera || !window.SproutlyTreeModel) throw new Error("Tree rendering unavailable");
     derivatives = webGL2 || Boolean(gl.getExtension("OES_standard_derivatives"));
-    mesh = program(meshVertex, meshFragment, "uVP uLightVP uTime uWind uOpening uUnfurl uEye uSun uShadow uShelter uSurface uPhoto uLeaf uGroundDetail uAreoles uPhotoStep uTexel uRoot uRootLamp uField uChapter");
+    hasCanvasStencil = gl.getParameter(gl.STENCIL_BITS)>0;
+    mesh = program(meshVertex, meshFragment, "uVP uLightVP uTime uWind uOpening uUnfurl uEye uSun uShadow uShelter uSurface uPhoto uLeaf uGroundDetail uAreoles uPhotoStep uTexel uRoot uRootLamps[0] uField uChapter");
     depth = program(shadowVertex, shadowFragment, "uLightVP");
     floor = program(groundVertex, groundFragment, "uVP uVisibility");
     dust = program(pollenVertex, pollenFragment, "uVP uTime uDensity");
     returns = program(returnsVertex, returnsFragment, "uVP uTime uWind uOpening uUnfurl uField uScatter uDensity");
-    trail = program(trailVertex,trailFragment,"uVP uViewport uTip uMarker uDensity uTrace");
+    trail = program(trailVertex,trailFragment,"uVP uViewport uTrace uBuried");
     lensTarget=null;
     const depthTexture = webGL2 || gl.getExtension("WEBGL_depth_texture");
+    packedDepthType = webGL2 ? gl.UNSIGNED_INT_24_8 : depthTexture?.UNSIGNED_INT_24_8_WEBGL;
     lens = depthTexture ? program(lensVertex,lensFragment,"uImage uDepth uPixel uFocus uAperture") : null;
     if (lens) lensTriangle=buffer(new Float32Array([-1,-1,3,-1,-1,3]));
     model = window.SproutlyTreeModel.create();
@@ -896,7 +954,7 @@
     dustCount = grains.length / 6;
     dustBuffer = buffer(new Float32Array(grains));
     returnsBuffer = surveyReturns(hinges);
-    trailBuffer = makeTrail(model.rootTrail.points);
+    trailBuffer = makeTrails(model.rootNetwork.paths);
     surfaceTexture = makeSurfaceTexture();
     areolesTexture = leafAreoles();
     generation++;
@@ -999,19 +1057,17 @@
     const traceValue = rootTrace ?? 0;
     const traceStrength = smooth(1.47,1.66,progress)*(1-smooth(2.25,2.38,progress))*
       (rootTrace === null ? .57 : 1);
-    const trailPoints = model.rootTrail.points;
-    const cursor = traceValue*(trailPoints.length-1);
-    const index = Math.min(Math.floor(cursor),trailPoints.length-2);
-    const tip = trailPoints[index].map((v,k) => v+(trailPoints[index+1][k]-v)*(cursor-index));
+    lightRootFronts(traceValue,traceStrength);
     const distance = Math.hypot(...pose.eye.map((v,i) => v-pose.target[i]));
     const groveLook = reduced ? 0 : 1 - smooth(.35,.98,progress);
     const eye = [pose.eye[0]+driftX*.049*distance*groveLook,pose.eye[1]+driftY*.023*distance*groveLook,pose.eye[2]];
     const vp = multiply(perspective(pose, aspect), view(eye, pose.target, reduced ? 0 : pose.roll || 0));
     const aperture = reduced ? 0 : pose.aperture || 0;
     const useLens = Boolean(lensTarget && aperture>.015);
+    const showBuried = traceStrength>.001 && traceValue>.01 && (useLens || hasCanvasStencil);
     gl.bindFramebuffer(gl.FRAMEBUFFER,useLens ? lensTarget.frame : null);
     gl.depthMask(true);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | (showBuried ? gl.STENCIL_BUFFER_BIT : 0));
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     gl.useProgram(floor.id);
@@ -1034,7 +1090,7 @@
     gl.uniform4fv(mesh.u.uField, section);
     gl.uniform1f(mesh.u.uChapter, progress);
     gl.uniform1f(mesh.u.uRoot, pose.rootLight);
-    gl.uniform4f(mesh.u.uRootLamp,tip[0],tip[1],tip[2],traceStrength);
+    gl.uniform4fv(mesh.u["uRootLamps[0]"],rootLamps);
     gl.uniform1f(mesh.u.uTexel, shadowSize ? 1 / shadowSize : 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, shadowTexture);
@@ -1064,7 +1120,24 @@
     attribute(4, meshBuffers.surfaceUV, 2);
     attribute(5, meshBuffers.hinge, 4);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-    gl.drawElements(gl.TRIANGLES, model.indices.length, indexType, 0);
+    if (showBuried) {
+      // Only earth and moss on the visible bank receive the dim impression
+      // of hidden buttresses. Tree, stones and empty sky all mask it.
+      const soil = model.ranges.soil.start, roots = model.ranges.roots.start;
+      const bytes = model.indices.BYTES_PER_ELEMENT;
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
+      gl.stencilFunc(gl.ALWAYS,0,0xff);
+      gl.drawElements(gl.TRIANGLES,soil,indexType,0);
+      gl.stencilFunc(gl.ALWAYS,1,0xff);
+      gl.drawElements(gl.TRIANGLES,roots-soil,indexType,soil*bytes);
+      gl.stencilFunc(gl.ALWAYS,0,0xff);
+      gl.drawElements(gl.TRIANGLES,model.indices.length-roots,indexType,roots*bytes);
+      gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+      gl.disable(gl.STENCIL_TEST);
+    } else {
+      gl.drawElements(gl.TRIANGLES, model.indices.length, indexType, 0);
+    }
 
     gl.enable(gl.BLEND);
     gl.depthMask(false);
@@ -1093,15 +1166,20 @@
       gl.useProgram(trail.id);
       gl.uniformMatrix4fv(trail.u.uVP,false,vp);
       gl.uniform2f(trail.u.uViewport,width,height);
-      gl.uniform1f(trail.u.uDensity,density);
-      gl.uniform3fv(trail.u.uTip,tip);
       gl.uniform2f(trail.u.uTrace,traceValue,traceStrength);
-      gl.uniform1f(trail.u.uMarker,0);
-      attribute(0,trailBuffer,3,gl.FLOAT,32,0); attribute(1,trailBuffer,3,gl.FLOAT,32,12);
-      attribute(4,trailBuffer,2,gl.FLOAT,32,24);
+      attribute(0,trailBuffer,3,gl.FLOAT,36,0); attribute(1,trailBuffer,3,gl.FLOAT,36,12);
+      attribute(4,trailBuffer,2,gl.FLOAT,36,24); attribute(3,trailBuffer,1,gl.FLOAT,36,32);
+      if (showBuried) {
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilFunc(gl.EQUAL,1,0xff);
+        gl.depthFunc(gl.GREATER);
+        gl.uniform1f(trail.u.uBuried,1);
+        gl.drawArrays(gl.TRIANGLE_STRIP,0,majorTrailCount);
+        gl.depthFunc(gl.LESS);
+        gl.disable(gl.STENCIL_TEST);
+      }
+      gl.uniform1f(trail.u.uBuried,0);
       gl.drawArrays(gl.TRIANGLE_STRIP,0,trailCount);
-      gl.uniform1f(trail.u.uMarker,1);
-      gl.drawArrays(gl.POINTS,0,1);
     }
     if (useLens) develop(pose.focusDepth || distance,aperture);
     gl.depthMask(true);

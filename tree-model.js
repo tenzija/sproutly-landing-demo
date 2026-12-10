@@ -329,7 +329,19 @@
       [2.62,2.39,.47,3.69],[3.45,2.82,-.41,3.23],[4.31,2.21,.31,3.63],
       [5.13,2.75,-.38,3.11],[5.72,2.04,.39,3.42]
     ];
-    const basalLinks=[], trailSections=[];
+    // Keep the construction curves and the rings of each actual root. The
+    // survey can then follow the finished surface through the same junctions.
+    const basalLinks=[],rootRuns=[];
+    function rootRun(sections,parent,depth,kind) {
+      const run={sections,parent,depth,kind};
+      rootRuns.push(run);
+      return run;
+    }
+    function rootTube(path,radii,sides,steps) {
+      const first=materials.length;
+      tube(path,radii,sides,steps,ROOT);
+      return {path,first,sides,steps};
+    }
     rootPaths.forEach(([a,reach,curve,join],i)=>{
       const onSoil=(angle,r,lift)=>{
         const p=polar(angle,r,0);
@@ -345,15 +357,23 @@
         route[1]=onSoil(-.30,reach*.76,.085);
         route[2]=onSoil(-.29,reach*.48,.15);
         route[3]=onSoil(-.13,.72,.24);
-        trailSections.push({path:route,from:.64,to:.24,reach:.49,start:"collar"});
       }
       limb(route,[.023,.092,.18,.27,.27,.205,.152,.075],
         [.017,.066,.115,.245,.238,.168,.115,.041]);
-      basalLinks.push({ origin:at(route,.24), angle:a+curve });
+      const primary=rootRun([{path:route,from:.64,to:.24}],null,0,"buttress");
+      basalLinks.push({origin:at(route,.24),angle:a+curve,primary});
+      // The tip narrows below the resolution of the fused wood volume.
+      // Extend its core through the last few centimetres of topsoil.
+      const toeSeed=state;
+      rootTube(Array.from({length:7},(_,j)=>at(route,.24*(1-j/6))),
+        [.081,.074,.062,.051,.039,.026,.013],7,19);
+      state=toeSeed;
+      rootRun([{path:route,from:.24,to:0}],primary,1,"toe");
       // A fork unites with the primary root before disappearing into the soil.
       const q=at(route,.35),tip=onSoil(a-curve*.95,reach*1.03,-.022);
       const joint=onSoil(a-curve*.62,reach*.71,.065);
-      tube([q,add(mix(q,joint,.55),polar(a+.8,.10,.03)),joint,tip],[.106,.083,.054,.009],9,16,ROOT);
+      const toe=rootTube([q,add(mix(q,joint,.55),polar(a+.8,.10,.03)),joint,tip],[.106,.083,.054,.009],9,16);
+      rootRun([toe],primary,1,"toe");
       if(i%2===0){
         const p=at(route,.53), q=at(route,.82);
         tube([p,add(mix(p,q,.36),polar(a-.4,.20,0)),add(mix(p,q,.68),polar(a-.91,.15,0)),q],
@@ -364,8 +384,7 @@
     // Follow the load-bearing buttresses through the hummock into the exposed
     // cut. Forks run diagonally along a stratum before subdividing into fibres.
     function exposedRoot(path,radii,sides,segments,living=false) {
-      const first=materials.length;
-      tube(path,radii,sides,segments,ROOT);
+      const section=rootTube(path,radii,sides,segments),first=section.first;
       for(let v=first;v<materials.length;v++){
         const y=positions[v*3+1];
         const pale=.024+.073*clamp(-y,0,1);
@@ -375,10 +394,11 @@
           colors[v*3]+=.048+.035*t;colors[v*3+1]+=.022+.030*t;colors[v*3+2]+=.018*t;
         }
       }
+      return section;
     }
     const rootSeed=state;
     state=0x73aa16d4;
-    basalLinks.forEach(({origin,angle},i)=>{
+    basalLinks.forEach(({origin,angle,primary},i)=>{
       const local=angle-plotTurn;
       const a=Math.atan2(Math.sin(local)/3.07,Math.cos(local)/3.58);
       const hand=i%2 ? 1 : -1;
@@ -395,10 +415,8 @@
       if(i===0) {
         lines[1][1]=soilTop(lines[1][0],lines[1][2])+.067;
         mark("rootStudy",at(lines,.58));
-        trailSections.push({path:lines,from:0,to:3/9,reach:.20},
-          {path:lines,from:3/9,to:.57,reach:.11,start:"lip"});
       }
-      exposedRoot(lines,[.093,.078,.073,.079,.064,.053,.044,.026,.015,.0035].map(r=>r*girth),9,i===0?54:33,i===0);
+      primary.sections.push(exposedRoot(lines,[.093,.078,.073,.079,.064,.053,.044,.026,.015,.0035].map(r=>r*girth),9,i===0?54:33,i===0));
       for(let fork=0;fork<(i%3===1?2:3);fork++){
         const t=.42+fork*.15, start=at(lines,t), dir=fork%2 ? hand*.92 : -hand;
         const angle0=[.015,.108,.14][fork]*hand, depth0=[.18,.40,.59][fork];
@@ -406,17 +424,15 @@
           side(angle0+dir*.225,depth0+.165),side(angle0+dir*.245,depth0+.31),
           side(angle0+dir*.327,depth0+.42)];
         const followed=i===0 && fork===1;
-        if(followed)trailSections.push({path:branch,from:0,to:.69,reach:.072,start:"fork"});
-        exposedRoot(branch,[.043-fork*.007,.033,.024,.018,.011,.0028].map(r=>r*girth),7,followed?32:16,followed);
+        const lateral=rootRun([exposedRoot(branch,[.043-fork*.007,.033,.024,.018,.011,.0028].map(r=>r*girth),7,followed?32:16,followed)],primary,1,"lateral");
         for(let j=0;j<3;j++) {
           const join=at(branch,.31+j*.19),sideAngle=angle0+dir*(.1+j*.05);
           const d=depth0+.11+j*.064;
           const feeder=[join,side(sideAngle-dir*.034,d+.07),side(sideAngle-dir*.058,d+.15),
             side(sideAngle-dir*.052,d+.24)];
           if(followed && j===2) {
-            trailSections.push({path:feeder,from:0,to:.958,reach:.032,start:"feeder"});
             const first=materials.length;
-            exposedRoot(feeder,[.012,.011,.008,.007,.0018],7,32,true);
+            const tipRun=rootRun([exposedRoot(feeder,[.012,.011,.008,.007,.0018],7,32,true)],lateral,2,"feeder");
             for(let v=first;v<materials.length;v++) {
               const t=Math.floor((v-first)/8)/32,cap=clamp((t-.67)/.27,0,1);
               const tip=[.73,.588,.373];
@@ -428,20 +444,48 @@
               const end=add(base,add(polar(plotTurn,.018+between(0,.026),between(-.024,.018)),
                 scale(spread,h%2?1:-1)));
               const first=materials.length;
-              tube([base,add(mix(base,end,.5),[0,.007,0]),end],[.0027,.0018,.0006],3,3,ROOT);
+              const hair=rootTube([base,add(mix(base,end,.5),[0,.007,0]),end],[.0027,.0018,.0006],3,3);
+              rootRun([hair],tipRun,3,"hair");
               for(let v=first;v<materials.length;v++) {
                 colors[v*3]+=.22;colors[v*3+1]+=.175;colors[v*3+2]+=.096;
               }
             }
             state=hairSeed;
           } else {
-            exposedRoot(feeder,[.012,.009,.005,.0013],4,7);
+            rootRun([exposedRoot(feeder,[.012,.009,.005,.0013],4,7)],lateral,2,"feeder");
           }
         }
       }
     });
 
     state=rootSeed;
+    // Side roots emerging from the soil profile join a nearby buttress just
+    // inside the bed. Keep this short buried artery in the mesh as well.
+    function joinButtress(point,radius) {
+      let parent,origin,best=Infinity;
+      for(const {primary} of basalLinks) {
+        for(const section of primary.sections) {
+          const from=section.from ?? 0, to=section.to ?? .32;
+          for(let j=0;j<=10;j++) {
+            const sample=at(section.path,from+(to-from)*j/10);
+            const dx=sample[0]-point[0],dy=sample[1]-point[1],dz=sample[2]-point[2];
+            const distance=dx*dx+dy*dy+dz*dz;
+            if(distance<best) {best=distance;parent=primary;origin=sample;}
+          }
+        }
+      }
+      const direction=unit(sub(point,origin)),side=[-direction[2],0,direction[0]];
+      const middle=(t,sway)=>{
+        const p=add(mix(origin,point,t),scale(side,Math.min(.19,Math.sqrt(best)*.11)*sway));
+        p[1]=soilTop(p[0],p[2])+.018+.027*Math.sin(2.5*p[0]+p[2]);
+        return p;
+      };
+      const seed=state;
+      const section=rootTube([origin,middle(.31,.75),middle(.67,-.4),point],
+        [radius*1.23,radius*1.04,radius*.95,radius],6,12);
+      state=seed;
+      return {section,parent};
+    }
     // Fine roots follow the cut face and fork alongside stones in the humus.
     for(let i=0;i<40;i++) {
       const a=i*TAU/40+between(-.045,.045), turn=between(-.23,.23), depth=between(.54,1.14);
@@ -451,16 +495,17 @@
         plotPoint(a+turn*.77,soilLip(depth*.63)+.013,-depth*.63),
         plotPoint(a+turn*1.15,soilLip(depth)+.014,-depth)];
       const size=between(.43,.83);
-      tube(root,[.054,.043,.034,.029,.021,.009,.0027].map(r=>r*size),6,18,ROOT);
+      const junction=joinButtress(root[0],.054*size);
+      const sideRoot=rootRun([junction.section,rootTube(root,[.054,.043,.034,.029,.021,.009,.0027].map(r=>r*size),6,18)],junction.parent,1,"lateral");
       for(let twig=0;twig<4;twig++) {
         const t=between(.54,.91), p=at(root,t), endDepth=-p[1]+between(.12,.34);
         const spin=a+turn+between(-.085,.085);
         const tip=plotPoint(spin,soilLip(endDepth)+.018,-endDepth);
         const branch=[p,add(mix(p,tip,.37),polar(spin+.9,.035,.018)),add(mix(p,tip,.72),polar(spin-1.2,.026,0)),tip];
-        tube(branch,[.013,.009,.006,.0015],4,5,ROOT);
+        const feeder=rootRun([rootTube(branch,[.013,.009,.006,.0015],4,5)],sideRoot,2,"feeder");
         if(twig===0) {
           const fork=branch[1], thread=add(fork,polar(spin+1.4,.068,-.13));
-          tube([fork,mix(fork,thread,.6),thread],[.007,.004,.001],4,3,ROOT);
+          rootRun([rootTube([fork,mix(fork,thread,.6),thread],[.007,.004,.001],4,3)],feeder,3,"fibre");
         }
       }
     }
@@ -511,20 +556,20 @@
       leafCount++;
       const heading = polar(angle,1,0), across = polar(angle+Math.PI/2,1,0);
       const halfWidth = length * (young ? between(.18,.26) : between(.275,.365));
-      const arch = length * (young ? between(.14,.22) : between(.085,.24));
-      const droop = length * (young ? between(.08,.18) : between(.27,.49));
+      const arch = length * (young ? between(.14,.22) : between(.055,.21));
+      const droop = length * (young ? between(.08,.18) : between(.16,.47));
       const crook = length * between(-.14,.14);
       const roll = between(-.62,.62), twist = between(-.58,.58);
       const fold = young ? between(.42,.75) : between(.14,.30), skew = between(-.19,.19);
       const stalk = length * between(.058,.105);
       const base = add(bud, add(scale(heading,stalk),[0,stalk*.48,0]));
-      tube([bud,mix(bud,base,.5),base],[.011*length,.007*length,.004*length],5,3);
-      const first=materials.length, detailed=landmark || flush || (leafCount%7===1 && length>.89);
+      tube([bud,mix(bud,base,.5),base],[.011*length,.007*length,.004*length],landmark || flush ? 5 : 3,landmark || flush ? 3 : 1);
+      const first=materials.length, detailed=landmark || flush;
       const glow = clamp(light + between(-.16,.13) + (young ? .14 : 0),0,1);
       const olive=between(0,1), age=between(0,1), phase=between(0,TAU);
-      const shade=young ? [.274,.171,.070] : mix([.064,.148,.064],[.116,.208,.084],olive);
+      const shade=young ? [.274,.171,.070] : mix([.071,.168,.096],[.123,.218,.102],olive);
       const sun=young ? mix([.60,.52,.183],[.648,.363,.151],flush?.78:age*.63)
-        : mix([.389,.517,.153],[.536,.532,.158],olive);
+        : mix([.330,.487,.176],[.479,.527,.177],olive);
       const pigment = mix(shade,sun,glow);
       const tone = between(.92,1.08);
       const damagedSide=phase<Math.PI?-1:1,notchT=.41+.35*olive;
@@ -580,9 +625,10 @@
         return vertex(surface(t,s),normal,color,LEAF,[(s+1)*.5,t]);
       }
       if(landmark)mark("leaf",surface(.52,0));
-      const sides = [-1,-.68,-.26,-.028,0,.028,.26,.68,1];
+      const sides = detailed ? [-1,-.68,-.26,-.028,0,.028,.26,.68,1] :
+        length<.31 ? [-1,0,1] : [-1,-.43,0,.43,1];
       const bands = detailed ? [-.011,.28,.72,1,1.09,1.54,1.91,2,2.09,2.54,2.91,3,3.09,
-        3.54,3.91,4,4.09,4.54,4.91,5,5.09,5.35] : [.035,.085,.15,.23,.32,.43,.54,.65,.75,.82,.88,.94,.975];
+        3.54,3.91,4,4.09,4.54,4.91,5,5.09,5.35] : [.07,.22,.44,.68,.84,.95];
       const start = point(0,0), end = point(1,0), indices = faces[LEAF];
       let last;
       for (const band of bands) {
@@ -635,39 +681,71 @@
       if(landmark)mark("newGrowth",shell(.60,.07));
     }
 
+    // Young Ficus leaves alternate along the last growth units. A lateral can
+    // fork again before terminating, leaving small windows onto the older wood.
+    function leafyTwig(base, bearing, length, rise, leafSize, exposure, count) {
+      const elbow=bearing+between(-.31,.31);
+      const distal=bearing+between(-.23,.23);
+      const stem=[base,add(base,polar(elbow,length*.32,rise*.23)),
+        add(base,polar(bearing,length*.68,rise*.57-length*.062)),add(base,polar(distal,length,rise))];
+      tube(stem,[.023*length,.016*length,.010*length,.0037],5,6);
+      const stagger=between(.62,1.15),pitch=between(-.36,.20);
+      for(let j=0;j<count;j++) {
+        const t=(j+.52)/(count+.30), hand=j%2?1:-1;
+        const bladeAngle=distal+hand*(stagger+between(-.33,.49))+(1-t)*hand*.37;
+        const ell=leafSize*(1.12-.32*t)*between(.78,1.15);
+        figLeaf(at(stem,t),bladeAngle,ell,pitch+.2*t+between(-.24,.28),
+          exposure+.13*t+between(-.08,.09),false);
+      }
+      return stem;
+    }
+
     function leafSpray(tip, outward, size, exposure, compact = false, landmark=false) {
       const count = compact ? 5 : 7 + Math.floor(random()*2);
       const spin = between(-.42,.42);
-      const budHeight=(count-.35)*.034*size, top=add(tip,polar(outward,.14*size,budHeight));
-      const first=materials.length, sides=7, stride=sides+1, length=Math.hypot(...sub(top,tip));
-      for(let row=0;row<2;row++) for(let i=0;i<=sides;i++) {
-        const a=i===sides?0:i*TAU/sides, radius=(row?.008:.021)*size;
-        vertex(add(row?top:tip,polar(a,radius,0)),unit(polar(a,1,.04)),[.32,.34,.15],WOOD,
-          [spin+TAU*.021*size*i/sides,row*length]);
-      }
-      for(let i=0;i<sides;i++) {
-        const a=first+i,b=a+1;
-        faces[WOOD].push(a,b,a+stride, b,b+stride,a+stride);
-      }
+      const vigour=.5+.5*Math.sin(2.12*tip[0]-1.19*tip[2]+.84*tip[1]);
+      const extension=size*(.57+.39*vigour),rise=size*(.10+.63*vigour);
+      const top=add(tip,polar(outward+spin*.44,extension,rise));
+      const stem=[tip,add(tip,polar(outward+spin,extension*.39,rise*.10)),
+        add(tip,polar(outward-spin*.24,extension*.74,rise*.56)),top];
+      const stemSeed=state;
+      tube(stem,[.036*size,.024*size,.014*size,.007*size],7,8);
+      state=stemSeed;
       for (let j=0;j<count;j++) {
-        // Successive nodes turn around the shoot. This places the older
-        // leathery leaves outside a tighter fan of new growth.
         const angle = outward+spin+j*2.399963+between(-.24,.24);
         const facing = Math.cos(angle-outward);
         const maturity=j/(count-1);
-        const rise = between(-.17,.32) - .24*facing + maturity*.20;
-        const p = mix(tip,top,j/count);
+        const leafLift = between(-.17,.32) - .24*facing + maturity*.20;
+        const p = landmark && j===0 ? top : at(stem,j/count);
         const stagger=landmark ? 0 : Math.sin(2.12*j+1.7*outward+tip[1]);
-        figLeaf(p,angle+.17*stagger,size*(1.19-.33*maturity)*between(.88,1.12)*(1+.16*stagger),rise-.12*stagger,
+        const bladeScale=landmark && j===0 ? .68 : .42+.095*vigour;
+        figLeaf(p,angle+.17*stagger,bladeScale*size*(1.19-.33*maturity)*between(.88,1.12)*(1+.16*stagger),leafLift-.12*stagger,
           exposure-.08+.13*maturity,false,landmark && j===0);
       }
-      // The new growth stands up in the centre of the older splayed blades.
       for (let j=0;j<(compact?0:2);j++) {
-        figLeaf(top,outward+1.8+j*2.3,size*between(.36,.55),
-          between(.44,.81),exposure+.11,true);
+        figLeaf(top,outward+1.8+j*2.3,size*between(.19,.31),
+          between(.44,.81),exposure+.11,vigour>.64);
       }
       if(!compact || Math.sin(outward+tip[0])>.28)
-        stipule(top,outward+.27,size*(compact?.155:.225),size*.040,compact?.37:.72);
+        stipule(top,outward+.27,size*(compact?.078:.134),size*.024,compact?.37:.72);
+
+      // Give the fine branchwork its own seed. The large scaffold, fruit
+      // clusters and returning shoot keep the same anatomy as density changes.
+      const lateralSeed=state;
+      const shoots=compact ? 3 : 4;
+      for(let j=0;j<shoots;j++) {
+        const t=(j+.35)/(shoots+.16),hand=(j%2===0?1:-1)*(spin<0?-1:1);
+        const bearing=outward+hand*between(.74,1.67);
+        const length=size*between(.56,1.12)*(1.12-.26*t);
+        const vertical=size*(between(-.38,.42)+.38*vigour-.10*t);
+        const ell=size*between(.29,.44);
+        const axis=leafyTwig(at(stem,t),bearing,length,vertical,ell,exposure-.05,5+(j%3));
+        if(j===0 || (!compact && j===2)) {
+          leafyTwig(at(axis,.48),bearing-hand*between(.64,1.24),length*between(.45,.74),
+            vertical*.36+size*between(.08,.32),ell*.81,exposure+.02,4);
+        }
+      }
+      state=lateralSeed;
     }
 
     function figs(wood, outward, landmark=false) {
@@ -677,7 +755,7 @@
         const base=add(wood,polar(a,.055,.015));
         const top=add(base,polar(a,between(.13,landmark?.31:.22),-between(.11,landmark?.31:.19)));
         tube([base,add(mix(base,top,.46),[0,.025,0]),top],[.016,.012,.009],6,5);
-        const size=between(.095,landmark?.184:.148), blush=landmark&&j===0?.98:between(.05,.91);
+        const size=landmark?between(.095,.184):between(.059,.101), blush=landmark&&j===0?.98:between(.05,.91);
         if(landmark && j===0)mark("fruit",add(top,polar(a,.12*size,-1.09*size)));
         const profile=[[0,.067],[-.23,.16],[-.56,.49],[-.89,.82],[-1.18,1],
           [-1.47,.85],[-1.67,.50],[-1.74,.21],[-1.72,.115],[-1.67,.008]];
@@ -698,7 +776,8 @@
         }
         function pigment(t,theta) {
           const rose=.5+.5*Math.sin(theta-a+.85*Math.sin(4.5*t));
-          const ripe=mix([.324,.148,.256],[.482,.205,.255],rose*blush);
+          const plum=mix([.324,.148,.256],[.482,.205,.255],rose*blush);
+          const ripe=mix([.265,.333,.127],plum,clamp((blush-.18)/.64,0,1));
           const ring=t>.83?1-.43*clamp((t-.83)/.15,0,1):1;
           const purple=mix([.34,.286,.132],ripe,clamp((t-.045)*3,0,1));
           return scale(purple,ring*(.94+.066*Math.cos(7*theta+1.4*t)));
@@ -744,12 +823,15 @@
       const root=[point,add(point,[shift[0]*.4+bow[0],-height*.23,shift[2]*.4+bow[2]]),
         add(point,[shift[0]*.62-bow[0],-height*.62,shift[2]*.62-bow[2]]),
         add(point,[shift[0],-height,shift[2]])];
-      tube(root,[wide,wide*.79,wide*.56,anchored?wide*.9:.003],7,12,ROOT);
+      const column=rootTube(root,[wide,wide*.79,wide*.56,anchored?wide*.9:.003],7,12);
       if (anchored) {
         const base=root[3], foot=add(base,polar(angle,.32,-.10));
-        tube([root[2],base,foot],[wide*.56,wide*1.2,.011],8,9,ROOT);
+        const shoe=rootTube([root[2],base,foot],[wide*.56,wide*1.2,.011],8,9);
+        const junction=joinButtress(foot,.014);
+        const support=rootRun([junction.section,{...shoe,from:1,to:.5},{...column,from:1,to:0}],junction.parent,1,"aerial");
         const twin=root.map((p,k)=>add(p,polar(angle+k*.8,wide*(k===3?1.05:.67),0)));
-        tube(twin,[wide*.6,wide*.42,wide*.55,wide*.81],6,11,ROOT);
+        const second=rootTube(twin,[wide*.6,wide*.42,wide*.55,wide*.81],6,11);
+        rootRun([{...second,from:1,to:0}],support,2,"aerial");
       }
     }
 
@@ -773,13 +855,13 @@
     const lowerJoints=[[0,1],[2,.73],[2,1],[1,.78],[1,1],[3,1],[0,.74]];
     const leaders = [
       // azimuth, radial reach, crown height, attachment height, lateral bend
-      [.06,3.09,5.36,2.68,.46],[.92,2.44,4.92,2.83,-.46],
-      [1.76,2.61,5.59,3.01,.45],[2.70,3.23,4.84,2.59,-.55],
-      [3.47,2.99,5.55,2.91,.46],[4.49,2.56,5.18,2.85,-.48],
+      [.06,3.02,5.51,2.68,.46],[.92,2.44,4.92,2.83,-.46],
+      [1.76,2.61,5.59,3.01,.45],[2.70,3.44,4.53,2.59,-.55],
+      [3.47,3.09,5.33,2.91,.46],[4.49,2.56,5.18,2.85,-.48],
       [5.52,2.84,5.48,2.66,.45],
       [.43,1.67,6.56,3.68,-.49],[2.12,1.45,6.24,3.76,.53],
-      [3.80,1.88,6.11,3.62,-.43],[5.09,1.35,6.69,4.08,.44],
-      [1.21,.79,6.94,4.88,-.38]
+      [3.80,1.88,6.11,3.62,-.43],[5.09,1.35,6.48,4.08,.44],
+      [1.21,.88,7.07,4.88,-.38]
     ];
     leaders.forEach(([a,reach,height,attach,bend],index) => {
       const outer = index<7;
@@ -815,6 +897,23 @@
       }
       if(index===1 || index===5 || index===3) figs(at(route,.88),a+.42,index===1);
       if (index===2 || index===5) aerialRoot(at(route,.65),a+.23,false);
+
+      // On older leaders, repeated forks carry foliage back into the interior.
+      // Lower scaffold branches sag under the load and turn up again at the tips.
+      const lateralSeed=state;
+      const hand=index%2 ? 1 : -1;
+      const side=a+hand*between(.58,1.17),run=between(.89,1.58);
+      const base=at(route,outer?.58:.64);
+      const lift=outer ? between(-.25,.31) : between(.16,.65);
+      const lateral=[base,add(base,polar(side-hand*.34,run*.29,lift*.28-.19)),
+        add(base,polar(side-hand*.16,run*.70,lift*.48-.22)),add(base,polar(side,run,lift))];
+      tube(lateral,[.080,.065,.042,.017],8,12);
+      leafSpray(lateral[3],side,between(.59,.81),sun-.08,true);
+      for(let j=0;j<2;j++) {
+        const t=.47+.30*j,branchAngle=side+(j?hand:-hand)*between(.74,1.36);
+        leafyTwig(at(lateral,t),branchAngle,between(.50,.89),between(.14,.61),between(.29,.43),sun-.12,6);
+      }
+      state=lateralSeed;
     });
 
     // The outer eastern leader carries one active flush. Two annular leaf
@@ -1165,68 +1264,157 @@
       }
     }
 
-    // The survey follows the bark of a single root through its three actual
-    // forks. Project the shared construction curves onto the finished mesh,
-    // including the fluted union where the buttress leaves the trunk.
-    function traceRoot() {
-      const samples=[],stops={},cutNormal=polar(plotTurn,1,.07);
-      const directions=[unit([.95,.56,-.22]),unit([.16,1,-.08]),
-        unit([.69,.76,-.24]),unit(cutNormal),unit(cutNormal),unit(cutNormal)];
-      trailSections.forEach(({path,from,to,reach,start},i)=>{
-        for(let j=0;j<=48;j++) {
-          if(j===48 && i<trailSections.length-1)continue;
-          const f=j/48,t=from+(to-from)*f;
-          samples.push({center:shapedPoint(at(path,t)),direction:unit(mix(directions[i],directions[i+1],f)),
-            reach,stop:j===0?start:null});
-        }
-      });
-      const min=[0,1,2].map(k=>Math.min(...samples.map(s=>s.center[k]-s.reach)));
-      const max=[0,1,2].map(k=>Math.max(...samples.map(s=>s.center[k]+s.reach)));
-      const near=[];
-      for(const group of [faces[WOOD],faces[ROOT]])for(let i=0;i<group.length;i+=3) {
-        const ia=3*group[i],ib=3*group[i+1],ic=3*group[i+2];
-        if([0,1,2].some(k=>Math.max(positions[ia+k],positions[ib+k],positions[ic+k])<min[k] ||
-          Math.min(positions[ia+k],positions[ib+k],positions[ic+k])>max[k]))continue;
-        const a=positions.slice(ia,ia+3),b=positions.slice(ib,ib+3),c=positions.slice(ic,ic+3);
-        const lo=a.map((v,k)=>Math.min(v,b[k],c[k])),hi=a.map((v,k)=>Math.max(v,b[k],c[k]));
-        near.push({a,e1:sub(b,a),e2:sub(c,a),lo,hi});
+    // Index low wood triangles once. The fused trunk has an irregular fluted
+    // surface, so a radius estimate would put pieces of the trace inside it.
+    const surfaceCells=new Map(),surfaceFaces=[];
+    const cellKey=(x,z)=>128*x+z;
+    for(const group of [faces[WOOD],faces[ROOT]]) for(let i=0;i<group.length;i+=3) {
+      const a=3*group[i],b=3*group[i+1],c=3*group[i+2];
+      if(Math.min(positions[a+1],positions[b+1],positions[c+1])>2.2)continue;
+      const x0=Math.floor(Math.min(positions[a],positions[b],positions[c])*3);
+      const x1=Math.floor(Math.max(positions[a],positions[b],positions[c])*3);
+      const z0=Math.floor(Math.min(positions[a+2],positions[b+2],positions[c+2])*3);
+      const z1=Math.floor(Math.max(positions[a+2],positions[b+2],positions[c+2])*3);
+      const id=surfaceFaces.length/3;
+      surfaceFaces.push(a,b,c);
+      for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++) {
+        const key=cellKey(x,z);
+        if(!surfaceCells.has(key))surfaceCells.set(key,[]);
+        surfaceCells.get(key).push(id);
       }
-      let distance=0,previous;
-      const surface=samples.map(({center,direction,reach,stop})=>{
-        const outer=add(center,scale(direction,reach)),lo=center.map((v,k)=>Math.min(v,outer[k])-.002);
-        const hi=center.map((v,k)=>Math.max(v,outer[k])+.002);
-        let hit=0;
-        for(const tri of near) {
-          if(tri.hi[0]<lo[0] || tri.lo[0]>hi[0] || tri.hi[1]<lo[1] || tri.lo[1]>hi[1] ||
-            tri.hi[2]<lo[2] || tri.lo[2]>hi[2])continue;
-          const h=cross(direction,tri.e2),det=dot(tri.e1,h);
+    }
+    const checked=new Int32Array(surfaceFaces.length/3);
+    let rayNumber=0;
+    function surfaceHit(center,direction,reach) {
+      const outer=add(center,scale(direction,reach));
+      const x0=Math.floor(3*Math.min(center[0],outer[0])),x1=Math.floor(3*Math.max(center[0],outer[0]));
+      const z0=Math.floor(3*Math.min(center[2],outer[2])),z1=Math.floor(3*Math.max(center[2],outer[2]));
+      const y0=Math.min(center[1],outer[1])-.002,y1=Math.max(center[1],outer[1])+.002;
+      let hit=0;
+      rayNumber++;
+      for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++) {
+        const bin=surfaceCells.get(cellKey(x,z));
+        if(!bin)continue;
+        for(const id of bin) {
+          if(checked[id]===rayNumber)continue;
+          checked[id]=rayNumber;
+          const a=surfaceFaces[id*3],b=surfaceFaces[id*3+1],c=surfaceFaces[id*3+2];
+          if(Math.max(positions[a+1],positions[b+1],positions[c+1])<y0 ||
+            Math.min(positions[a+1],positions[b+1],positions[c+1])>y1)continue;
+          const e1=[positions[b]-positions[a],positions[b+1]-positions[a+1],positions[b+2]-positions[a+2]];
+          const e2=[positions[c]-positions[a],positions[c+1]-positions[a+1],positions[c+2]-positions[a+2]];
+          const h=cross(direction,e2),det=dot(e1,h);
           if(Math.abs(det)<1e-10)continue;
-          const delta=sub(center,tri.a),u=dot(delta,h)/det;
+          const delta=[center[0]-positions[a],center[1]-positions[a+1],center[2]-positions[a+2]];
+          const u=dot(delta,h)/det;
           if(u<0 || u>1)continue;
-          const q=cross(delta,tri.e1),v=dot(direction,q)/det;
+          const q=cross(delta,e1),v=dot(direction,q)/det;
           if(v<0 || u+v>1)continue;
-          const d=dot(tri.e2,q)/det;
+          const d=dot(e2,q)/det;
           if(d>hit && d<=reach)hit=d;
         }
-        const p=add(center,scale(direction,hit+Math.min(.004,.065*reach)));
-        if(previous)distance+=Math.hypot(...sub(p,previous));
-        previous=p;
-        if(stop)stops[stop]=distance;
-        return {p,distance};
-      });
-      const points=[];
-      let j=1;
-      for(let i=0;i<=160;i++) {
-        const target=distance*i/160;
-        while(j<surface.length-1 && surface[j].distance<target)j++;
-        const a=surface[j-1],b=surface[j];
-        points.push(mix(a.p,b.p,(target-a.distance)/(b.distance-a.distance)));
       }
-      for(const key of Object.keys(stops))stops[key]/=distance;
-      stops.tip=1;
-      return {points,stops};
+      return add(center,scale(direction,hit+Math.min(.004,.065*reach)));
     }
-    const rootTrail=traceRoot();
+
+    function exposedSide(p) {
+      const above=p[1]-soilTop(p[0],p[2]);
+      // Outward on upright flares, upward over the hummock, outward again
+      // on the exposed cut. The two axes vary smoothly around its shoulder.
+      const upright=clamp((above-.16)/.62,0,1),bank=clamp((.06-above)/.24,0,1);
+      const radial=unit([p[0],0,p[2]]);
+      const side=Math.max(upright,bank);
+      return unit([radial[0]*side,1-.90*side,radial[2]*side]);
+    }
+    function ringSurface(section,row,center,direction) {
+      const {first,steps,sides,path}=section,t=row/steps;
+      const tangent=unit(sub(shapedPoint(at(path,Math.min(1,t+.003))),shapedPoint(at(path,Math.max(0,t-.003)))));
+      let across=unit(cross(tangent,direction));
+      if(dot(across,across)<.5)across=unit(cross(tangent,[1,0,0]));
+      const outward=unit(cross(across,tangent));
+      const base=first+row*(sides+1);
+      let previous=positions.slice(3*base,3*base+3),height=dot(sub(previous,center),across);
+      for(let k=1;k<=sides;k++) {
+        const index=3*(base+k),next=positions.slice(index,index+3);
+        const h=dot(sub(next,center),across);
+        if((h<0)!==(height<0)) {
+          const edge=mix(previous,next,height/(height-h));
+          if(dot(sub(edge,center),outward)>0)return add(edge,scale(outward,.001));
+        }
+        height=h;previous=next;
+      }
+      return previous;
+    }
+
+    function makeNetwork() {
+      const built=new Map(),paths=[];
+      const bounds={min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]};
+      let longest=0;
+      // All eight collars are primary entries; each subsequent curve knows
+      // which of the already-built woody roots it branches from.
+      const ordered=[...rootRuns.filter(r=>!r.parent),...rootRuns.filter(r=>r.parent)];
+      for(const run of ordered) {
+        const samples=[];
+        for(const section of run.sections) {
+          const from=section.from ?? 0,to=section.to ?? 1;
+          const intervals=section.steps ? Math.max(1,Math.round(Math.abs(to-from)*section.steps)) : 50;
+          for(let j=0;j<=intervals;j++) {
+            const t=from+(to-from)*j/intervals;
+            const row=section.steps ? Math.round(t*section.steps) : 0;
+            const p=at(section.path,section.steps ? row/section.steps : t),center=shapedPoint(p);
+            const direction=exposedSide(p);
+            const thickness=run.depth===0 ? .72 : .058+.145*clamp(t/.24,0,1);
+            const surface=section.steps ? ringSurface(section,row,center,direction) : surfaceHit(center,direction,thickness);
+            samples.push({center,surface,distance:0});
+          }
+        }
+        // Aim for the parent's centerline at the actual fork, then pin the
+        // child's surface stroke to the corresponding point on its parent.
+        const parent=built.get(run.parent);
+        let parentT=0;
+        if(parent) {
+          const joint=samples[0].center;
+          let best=Infinity;
+          for(let i=1;i<parent.samples.length;i++) {
+            const a=parent.samples[i-1],b=parent.samples[i],edge=sub(b.center,a.center);
+            const t=clamp(dot(sub(joint,a.center),edge)/(dot(edge,edge)||1),0,1);
+            const gap=sub(joint,mix(a.center,b.center,t)),squared=dot(gap,gap);
+            if(squared<best) {
+              best=squared;
+              parentT=(a.distance+t*(b.distance-a.distance))/parent.length;
+            }
+          }
+          const cursor=clamp(parentT,0,1)*(parent.points.length-1);
+          const i=Math.min(parent.points.length-2,Math.floor(cursor));
+          samples[0].surface=mix(parent.points[i],parent.points[i+1],cursor-i);
+        }
+        let length=0;
+        for(let i=1;i<samples.length;i++) {
+          length+=Math.hypot(...sub(samples[i].surface,samples[i-1].surface));
+          samples[i].distance=length;
+        }
+        const count=Math.max(3,Math.ceil(length/(run.depth===0?.041:.035))),points=[];
+        let j=1;
+        for(let i=0;i<=count;i++) {
+          const distance=length*i/count;
+          while(j<samples.length-1 && samples[j].distance<distance)j++;
+          const a=samples[j-1],b=samples[j];
+          const p=mix(a.surface,b.surface,(distance-a.distance)/(b.distance-a.distance||1));
+          points.push(p);
+          if(run.kind!=="aerial")for(let k=0;k<3;k++){
+            bounds.min[k]=Math.min(bounds.min[k],p[k]);bounds.max[k]=Math.max(bounds.max[k],p[k]);
+          }
+        }
+        const start=parent ? parent.start+parentT*parent.length : 0;
+        built.set(run,{samples,length,points,start,index:paths.length});
+        const end=start+length;
+        longest=Math.max(longest,end);
+        paths.push({points,start,end,depth:run.depth,kind:run.kind,parent:parent?.index ?? -1,parentT});
+      }
+      for(const path of paths) {path.start/=longest;path.end/=longest;}
+      return {paths,bounds};
+    }
+    const rootNetwork=makeNetwork();
     const count=faces.reduce((n,list)=>n+list.length,0);
     const indices=materials.length>65535 ? new Uint32Array(count) : new Uint16Array(count);
     const ranges={}, names=["wood","leaves","soil","moss","roots","stone","fruit"];
@@ -1240,7 +1428,7 @@
       positions:new Float32Array(positions), normals:new Float32Array(normals), colors:new Float32Array(colors),
       surfaceUVs:new Float32Array(surfaceUVs),
       indices, materials:new Uint8Array(materials), ranges, bounds:{min:minimum,max:maximum}, leafCount,
-      anchors,rootTrail,leafFrames
+      anchors,rootNetwork,leafFrames
     };
     return model;
   }

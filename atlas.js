@@ -172,17 +172,19 @@
   let stations;
   function landmarks() {
     if (!stations) {
-      const s = window.SproutlyTreeModel.create().rootTrail.stops;
-      stations = [[0,"Root collar"],[s.lip * .21,"Buttress"],[s.lip,"Soil edge"],
-        [s.fork,"Root fork"],[s.feeder,"Feeder root"],[1,"Root tip"]];
+      const paths = window.SproutlyTreeModel.create().rootNetwork.paths;
+      const onset = kind => Math.min(...paths.filter(path => path.kind === kind)
+        .map(path => path.start));
+      stations = [[0,"Root collar"],[.05,"Buttresses"],[onset("lateral"),"Lateral roots"],
+        [onset("feeder"),"Feeder roots"],[onset("hair"),"Root hairs"],[1,"Full network"]];
     }
     return stations;
   }
   function updatePlay() {
-    let label = trace > 0 ? "Resume root trace" : "Play root trace";
-    if (motion.matches) label = trace >= 1 ? "Return to root collar" : "Next root landmark";
-    else if (playFrame) label = "Pause root trace";
-    else if (trace >= 1) label = "Replay root trace";
+    let label = trace > 0 ? "Resume root network animation" : "Play root network animation";
+    if (motion.matches) label = trace >= 1 ? "Return to root collar" : "Next root network stage";
+    else if (playFrame) label = "Pause root network animation";
+    else if (trace >= 1) label = "Replay root network animation";
     play.setAttribute("aria-label", label);
     play.title = label;
     playIcon.setAttribute("href", playFrame ? "#icon-pause" : trace >= 1 ? "#icon-replay" : "#icon-play");

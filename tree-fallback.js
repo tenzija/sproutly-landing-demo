@@ -11,7 +11,7 @@
     return t * t * (3 - 2 * t);
   }
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  let context, points, trunk, rootTrail, pixels, depth, preparing;
+  let context, points, trunk, rootPaths, pixels, depth, surfaceKind, preparing;
   let active = false, frame = 0, progress = 0, reduced = motion.matches;
   let rootTrace = null;
   let lastAnchor, hadDetail = false;
@@ -123,79 +123,78 @@
     return { xyz, rgb, kind, radii, spacing: Math.sqrt(total / count) };
   }
 
-  // Rasterize the thread in the same depth buffer as the tree. Sampling near
-  // the pixel also catches the gaps between splats on an overhanging branch.
-  function paintRootTrail(p, project, w, h, ratio, focal) {
-    const path = rootTrail?.points;
-    const amount = smoothstep(1.47,1.66,p) * (1-smoothstep(2.17,2.38,p));
-    if (!path || path.length < 2 || amount <= 0) return;
-    const selected = rootTrace !== null;
-    const head = selected ? rootTrace : 0;
-    const tipIndex = head*(path.length-1);
-    const opacity = new Map();
-    const stroke = ratio * (selected ? 1.17 : .90);
-    const radius = 2.8*stroke;
-    function deposit(col, row, inverseZ, light) {
-      if (light < .012) return;
-      const pixel = row*w+col;
-      let front = depth[pixel];
-      if (col > 0) front = Math.max(front,depth[pixel-1]);
-      if (col+1 < w) front = Math.max(front,depth[pixel+1]);
-      if (row > 0) front = Math.max(front,depth[pixel-w]);
-      if (row+1 < h) front = Math.max(front,depth[pixel+w]);
-      const z = 1/inverseZ;
-      const tolerance = Math.min(.045,.009 + z/focal);
-      if (front > 0 && 1/front < z-tolerance) return;
-      if (light > (opacity.get(pixel) || 0)) opacity.set(pixel,light);
+  // The network shares the point study's inverse-depth buffer. Only the
+  // larger roots leave a faint trace where they continue behind the soil.
+  function paintRoots(p, project, w, h, ratio, focal) {
+    const amount = smoothstep(1.47,1.66,p) * (1-smoothstep(2.25,2.38,p));
+    if (amount <= 0 || !rootPaths) return;
+    const progress = rootTrace ?? 0;
+    const mask = new Map();
+    function deposit(x, y, inv, ink, structural) {
+      if (ink < .018) return;
+      const pixel = y*w + x;
+      let nearest = pixel;
+      if (x > 0 && depth[pixel-1] > depth[nearest]) nearest = pixel-1;
+      if (x+1 < w && depth[pixel+1] > depth[nearest]) nearest = pixel+1;
+      if (y > 0 && depth[pixel-w] > depth[nearest]) nearest = pixel-w;
+      if (y+1 < h && depth[pixel+w] > depth[nearest]) nearest = pixel+w;
+      const z = 1/inv;
+      if (depth[nearest] > 0 && 1/depth[nearest] < z - Math.min(.045,.009+z/focal)) {
+        if (!structural || (surfaceKind[nearest] !== 2 && surfaceKind[nearest] !== 3)) return;
+        ink *= .17;
+      }
+      if (ink > (mask.get(pixel) || 0)) mask.set(pixel, ink);
     }
     function toPixel(point) {
       const [x,y,z] = project(point);
       return [x*w,y*h,1/z];
     }
-    let a = toPixel(path[0]);
-    for (let i=1; i<path.length; i++) {
-      const b = toPixel(path[i]);
-      if (a[2] > 0 && b[2] > 0 && a[2] < 20 && b[2] < 20) {
-        const dx=b[0]-a[0], dy=b[1]-a[1], lengthSq=dx*dx+dy*dy;
-        const left=Math.max(0,Math.floor(Math.min(a[0],b[0])-radius));
-        const right=Math.min(w-1,Math.ceil(Math.max(a[0],b[0])+radius));
-        const top=Math.max(0,Math.floor(Math.min(a[1],b[1])-radius));
-        const bottom=Math.min(h-1,Math.ceil(Math.max(a[1],b[1])+radius));
-        for (let row=top; row<=bottom; row++) {
-          for (let col=left; col<=right; col++) {
-            const x=col+.5-a[0], y=row+.5-a[1];
-            const t=lengthSq ? clamp((x*dx+y*dy)/lengthSq,0,1) : 0;
-            const d=Math.hypot(x-t*dx,y-t*dy)/stroke;
-            if (d >= 2.8) continue;
-            const index=i-1+t, traversed=index<=tipIndex;
-            const guide=(index/(path.length-1)*53)%1 < .28;
-            const strength=traversed ? (selected ? .85 : .26) : guide ? (selected ? .18 : .10) : 0;
-            const ink=.82*(1-smoothstep(.12,.93,d))+.18*(1-smoothstep(.4,2.8,d));
-            deposit(col,row,a[2]+(b[2]-a[2])*t,amount*strength*ink);
-          }
+    function stroke(a,b,width,brightness,structural) {
+      if (a[2] <= 0 || b[2] <= 0 || a[2] > 20 || b[2] > 20) return;
+      const dx=b[0]-a[0], dy=b[1]-a[1], length=dx*dx+dy*dy, radius=width*1.9;
+      const left=Math.max(0, Math.floor(Math.min(a[0],b[0])-radius));
+      const right=Math.min(w-1, Math.ceil(Math.max(a[0],b[0])+radius));
+      const top=Math.max(0, Math.floor(Math.min(a[1],b[1])-radius));
+      const bottom=Math.min(h-1, Math.ceil(Math.max(a[1],b[1])+radius));
+      for (let y=top; y<=bottom; y++) {
+        for (let x=left; x<=right; x++) {
+          const sx=x+.5-a[0], sy=y+.5-a[1];
+          const t=length ? clamp((sx*dx+sy*dy)/length,0,1) : 0;
+          const d=Math.hypot(sx-t*dx,sy-t*dy)/width;
+          if (d >= 1.9) continue;
+          const edge=.82*(1-smoothstep(.16,1.03,d))+.18*(1-smoothstep(.4,1.9,d));
+          deposit(x,y,a[2]+(b[2]-a[2])*t,amount*brightness*edge,structural);
         }
       }
-      a=b;
     }
-    const i=Math.min(Math.floor(tipIndex),path.length-2), t=tipIndex-i;
-    const tip=toPixel(path[i].map((v,axis) => v+(path[i+1][axis]-v)*t));
-    const size=(selected ? 3.35 : 2.5)*ratio;
-    if (tip[2]>0 && tip[2]<20) {
-      for (let row=Math.max(0,Math.floor(tip[1]-size)); row<=Math.min(h-1,Math.ceil(tip[1]+size)); row++) {
-        for (let col=Math.max(0,Math.floor(tip[0]-size)); col<=Math.min(w-1,Math.ceil(tip[0]+size)); col++) {
-          const d=Math.hypot(col+.5-tip[0],row+.5-tip[1])/size;
-          deposit(col,row,tip[2],amount*(1-smoothstep(.22,1,d))*(selected ? 1 : .34));
-        }
+    for (const {points:path,start,end,depth:order} of rootPaths) {
+      if (progress < start) continue;
+      const fraction = clamp((progress-start)/(end-start),0,1);
+      const cursor = fraction*(path.length-1);
+      const width = Math.max(.53, ratio*1.38/(1+.46*order));
+      const structural = order < 2;
+      let tip = toPixel(path[0]);
+      for (let i=1; i<=Math.ceil(cursor); i++) {
+        const part = Math.min(1,cursor-i+1);
+        const endPoint = part === 1 ? path[i] :
+          path[i-1].map((v,k) => v + part*(path[i][k]-v));
+        const next = toPixel(endPoint);
+        const crest = fraction < 1 ? Math.max(0,1-(cursor-i+1)/3) : 0;
+        stroke(tip,next,width,(.83+.16*crest)/(1+.24*order),structural);
+        tip = next;
+      }
+      if (fraction < 1 && (structural || fraction > 0)) {
+        stroke(tip,tip,width*(rootTrace === null ? 1.8 : 2.25),rootTrace === null ? .42 : .96,false);
       }
     }
     const data=pixels.data;
-    for (const [pixel,ink] of opacity) {
+    for (const [pixel,ink] of mask) {
       const offset=4*pixel, alpha=data[offset+3]/255;
       const out=ink+alpha*(1-ink), share=ink/out;
-      const highlight=smoothstep(.65,.96,ink);
-      data[offset]+=(250-data[offset])*share;
-      data[offset+1]+=(174+66*highlight-data[offset+1])*share;
-      data[offset+2]+=(85+94*highlight-data[offset+2])*share;
+      const highlight=smoothstep(.58,.96,ink);
+      data[offset]+=(246-data[offset])*share;
+      data[offset+1]+=(159+73*highlight-data[offset+1])*share;
+      data[offset+2]+=(66+97*highlight-data[offset+2])*share;
       data[offset+3]=255*out;
     }
   }
@@ -213,6 +212,7 @@
       canvas.width = w; canvas.height = h;
       pixels = context.createImageData(w, h);
       depth = new Float32Array(w * h);
+      surfaceKind = new Uint8Array(w * h);
     }
     pixels.data.fill(0);
     depth.fill(0);
@@ -273,7 +273,10 @@
           buffer[p + 1] += (g * glow - buffer[p + 1]) * share;
           buffer[p + 2] += (b * glow - buffer[p + 2]) * share;
           buffer[p + 3] = 255 * alpha;
-          if (blend > .42) depth[pixel] = inv;
+          if (blend > .42) {
+            depth[pixel] = inv;
+            surfaceKind[pixel] = kind[j];
+          }
         }
       }
     }
@@ -284,7 +287,7 @@
       return [(centerX+(cr*right+sr*up)*focal/cameraZ)/w,
         (centerY-(cr*up-sr*right)*focal/cameraZ)/h, cameraZ];
     }
-    paintRootTrail(p,project,w,h,ratio,focal);
+    paintRoots(p,project,w,h,ratio,focal);
     context.putImageData(pixels, 0, 0);
     world.classList.add("study-ready");
     const studyMark = reduced ? null : window.SproutlyTreeCamera.detail(p);
@@ -321,7 +324,7 @@
     if (!points && !preparing) {
       const tree = window.SproutlyTreeModel.create();
       trunk = tree.anchors.trunk;
-      rootTrail = tree.rootTrail;
+      rootPaths = tree.rootNetwork.paths;
       preparing = Promise.all([readTile(window.SproutlyLeafTile),readTile(window.SproutlyGroundTile)])
         .then(([leaf, ground]) => { points = study(tree, 65000, leaf, ground); request(); });
     }
