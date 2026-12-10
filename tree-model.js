@@ -1,0 +1,1035 @@
+/* The atlas fig. All dimensions use the same object space from the root tips to the crown. */
+(() => {
+  "use strict";
+
+  const TAU = Math.PI * 2;
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const scale = (v, k) => [v[0] * k, v[1] * k, v[2] * k];
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const dot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const unit = v => scale(v, 1 / (Math.hypot(...v) || 1));
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  const polar = (angle, radius, y) => [Math.cos(angle)*radius, y, Math.sin(angle)*radius];
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  let model;
+  function create() {
+    if (model) return model;
+    let state = 0x47ab91df;
+    function random() {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      return state / 4294967296;
+    }
+    const between = (a, b) => a + (b-a)*random();
+    const positions = [], normals = [], colors = [], materials = [], surfaceUVs = [];
+    const faces = [[], [], [], [], [], [], []];
+    const minimum = [Infinity, Infinity, Infinity], maximum = [-Infinity, -Infinity, -Infinity];
+    const WOOD = 0, LEAF = 1, EARTH = 2, MOSS = 3, ROOT = 4, STONE = 5, FRUIT = 6;
+    let leafCount = 0;
+    const anchors={crown:[.08,5.57,.05],trunk:[.05,2.33,.02],roots:[.0,-.36,.10]};
+    function mark(name,p) {
+      const t=clamp((p[1]-.55)/2.65,0,1),bend=t*t*(3-2*t),w=1.155-.135*bend;
+      anchors[name]=[w*p[0],p[1]-.45*bend,w*p[2]];
+    }
+
+    function vertex(p, n, c, material, uv) {
+      const index = materials.length;
+      // The dashboard diorama spreads at the roots and has a short bole.
+      // Shape all joined surfaces together, including the rock and plant beds.
+      const t = clamp((p[1]-.55)/2.65,0,1), bend=t*t*(3-2*t), slope=6*t*(1-t)/2.65;
+      const width=1.155-.135*bend, height=p[1]-.45*bend;
+      const x=p[0]*width, z=p[2]*width;
+      const nx=n[0]/width, nz=n[2]/width;
+      const ny=(n[1]+.135*slope*(p[0]*nx+p[2]*nz))/(1-.45*slope);
+      const magnitude = Math.hypot(nx,ny,nz) || 1;
+      positions.push(x,height,z);
+      normals.push(nx/magnitude,ny/magnitude,nz/magnitude);
+      colors.push(...c);
+      materials.push(material);
+      surfaceUVs.push(uv ? uv[0] : 0, uv ? uv[1] : 0);
+      minimum[0]=Math.min(minimum[0],x); maximum[0]=Math.max(maximum[0],x);
+      minimum[1]=Math.min(minimum[1],height); maximum[1]=Math.max(maximum[1],height);
+      minimum[2]=Math.min(minimum[2],z); maximum[2]=Math.max(maximum[2],z);
+      return index;
+    }
+
+    // Catmull-Rom gives continuous tangents at the forks and lets the large
+    // structural roots sweep through several changes of direction.
+    function at(points, t) {
+      const end = points.length - 1;
+      const u = Math.min(t * end, end - 1e-7), j = Math.floor(u), f = u-j;
+      const a = points[Math.max(0,j-1)], b = points[j], c = points[j+1], d = points[Math.min(end,j+2)];
+      return b.map((value, axis) => .5 * (2*value + (-a[axis]+c[axis])*f +
+        (2*a[axis]-5*value+4*c[axis]-d[axis])*f*f +
+        (-a[axis]+3*value-3*c[axis]+d[axis])*f*f*f));
+    }
+
+    // Long fibres stay continuous through the taper. A half-unit is one bark
+    // tile around the limb. Thin twigs sample only their true width.
+    function barkWrap(circumference) {
+      return circumference < .5 ? circumference : .5*Math.round(circumference*2);
+    }
+
+    function tube(points, radii, sides, steps, material = WOOD) {
+      const start = materials.length, indices = faces[material];
+      const phase = random()*TAU, root = material === ROOT;
+      const oldWood = Math.min(1, radii[0] * 4.5);
+      const tone = between(.91,1.09);
+      const bark = root ? [.34,.292,.206] : mix([.323,.294,.202], [.46,.411,.296], oldWood);
+      const stride = sides+1, wrap = barkWrap(TAU*Math.max(...radii)*.84);
+      const startU = phase/TAU, startV = tone*7;
+      let guide, previous, length = 0;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps, point = at(points, t);
+        if (previous) length += Math.hypot(...sub(point,previous));
+        previous = point;
+        const direction = unit(sub(at(points, Math.min(1,t+.003)), at(points, Math.max(0,t-.003))));
+        if (!guide) guide = Math.abs(direction[1]) < .82 ? [0,1,0] : [1,0,0];
+        const u = unit(sub(guide, scale(direction, dot(guide, direction))));
+        const v = cross(direction, u);
+        guide = u;
+        const k = Math.min(t*(radii.length-1),radii.length-1-1e-7), j = Math.floor(k);
+        const radius = radii[j] + (radii[j+1]-radii[j])*(k-j);
+        for (let side = 0; side <= sides; side++) {
+          const angle = side===sides ? 0 : TAU*side/sides;
+          const groove = Math.cos(angle*5+phase+t*1.1) + .43*Math.cos(angle*9-phase-t*.8);
+          const lobe = 1 + groove*.068*oldWood;
+          const radial = add(scale(u,Math.cos(angle)),scale(v,Math.sin(angle)));
+          const normal = unit(add(radial,scale(direction,radii[0]/(steps+.1)*.9)));
+          const light = tone*(.98 + groove*.084*oldWood + .03*Math.sin(t*13+angle*3));
+          const patina = Math.max(0,Math.sin(angle*2+phase+.5*t))*oldWood;
+          const tint = [bark[0]*light,bark[1]*light+.022*patina,bark[2]*light];
+          vertex(add(point,scale(radial,radius*lobe)),normal,tint,material,
+            [startU+wrap*side/sides,startV+length]);
+          if (s===steps || side===sides) continue;
+          const a = start+s*stride+side, b = a+1;
+          indices.push(a,b,a+stride, b,b+stride,a+stride);
+        }
+      }
+    }
+
+    // A broad, soft-cornered cut plot, gently rotated like the Canopy diorama.
+    // All roots, rocks and plants use the same ground surface as the soil mesh.
+    const plotTurn = -.47, plotCos = Math.cos(plotTurn), plotSin = Math.sin(plotTurn);
+    function perimeter(angle, fraction = 1) {
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const corner = (Math.abs(c) ** 5.4 + Math.abs(s) ** 5.4) ** (-1/5.4);
+      const irregular = 1 + .019*Math.sin(5*angle+.7) + .013*Math.cos(11*angle);
+      const x = 3.58 * c * corner * irregular * fraction;
+      const z = 3.07 * s * corner * irregular * fraction;
+      return [.13 + x*plotCos-z*plotSin, .16 + x*plotSin+z*plotCos];
+    }
+    function soilTop(x,z) {
+      const mound = .32*Math.exp(-((x+.25)**2*.35 + (z+.12)**2*.52));
+      return .12 + mound - .012*(x*x+z*z) + .045*Math.sin(2.6*x+.7)*Math.cos(2.3*z)
+        + .027*Math.sin(4*z+.9*x);
+    }
+    function plotPoint(a, r, lift = 0) {
+      const [x,z] = perimeter(a,r);
+      return [x,soilTop(x,z)+lift,z];
+    }
+    function soilLip(depth) {
+      if (depth <= .10) return 1.004;
+      if (depth <= .72) return 1.004 - .042*(depth-.10);
+      return .978 - .12*(depth-.72);
+    }
+    function dirt() {
+      const around=96, rings=[];
+      const profile = [[.004,0],[.18,0],[.36,0],[.53,0],[.71,0],[.84,0],[.94,0],[1,0],
+        [1.009,-.055],[1.002,-.11],[.999,-.18],[.994,-.28],[.987,-.43],
+        [.985,-.54],[.978,-.67],[.969,-.76],[.946,-.86],[.89,-.92],[.64,-.96],[.35,-.96],[.004,-.95]];
+      for (let row=0;row<profile.length;row++) {
+        const [radius,height]=profile[row], ring=[];
+        for (let i=0;i<around;i++) {
+          const a=TAU*i/around, onTop=row<=8;
+          const r=radius*(row<=8?1:1+.006*Math.sin(17*a+row)*Math.cos(7*a-row));
+          const [x,z]=perimeter(a,r);
+          const ripple=Math.sin(4*a+1.3)*.044+Math.sin(13*a+row*.17)*.018;
+          const bottomBlend=clamp((-height-.64)/.28,0,1);
+          const y=(1-bottomBlend)*soilTop(x,z)+height+(onTop?0:ripple*(1-.76*bottomBlend)*Math.min(1,-height*4));
+          const [xb,zb]=perimeter(a-.003,r), [xa,za]=perimeter(a+.003,r);
+          const normal=row<8 ? unit([(soilTop(x-.03,z)-soilTop(x+.03,z))/.06,1,
+              (soilTop(x,z-.03)-soilTop(x,z+.03))/.06])
+            : row>=18 ? [0,-1,0] : unit([za-zb,row===8?.014:row>=16?-.03:-.002,xb-xa]);
+          const patch=.5+.5*Math.sin(2.8*x+1.2*z)*Math.cos(1.7*z+.6);
+          const shade=between(.88,1.11);
+          const topColor=mix([.196,.235,.083],[.372,.426,.131],patch);
+          const layer=row===10||row===14 ? [.169,.108,.061]
+            : mix([.235,.145,.085],[.345,.226,.132],.5+.5*Math.cos(2.77*row+.47*Math.sin(4*a)));
+          ring.push(vertex([x,y,z],normal,scale(onTop?topColor:layer,shade),onTop?MOSS:EARTH));
+        }
+        rings.push(ring);
+      }
+      for (let row=1;row<rings.length;row++) {
+        const group=faces[row<=8?MOSS:EARTH];
+        for (let i=0;i<around;i++) {
+          const j=(i+1)%around, a=rings[row-1][i], b=rings[row-1][j], c=rings[row][i], d=rings[row][j];
+          group.push(a,b,c,b,d,c);
+        }
+      }
+    }
+    dirt();
+
+    // Union the mature limbs, trunk and flared roots before meshing. Bark
+    // flows over one living surface on both sides of a crotch in a close-up.
+    const limbs=[];
+    function limb(path,widths,heights=widths) {
+      limbs.push({path,widths,heights,phase:random()*TAU});
+    }
+    const spine=[[.02,.06,-.06],[-.18,.75,.01],[-.12,1.54,.20],[-.35,2.40,.08],
+      [-.06,3.28,-.06],[.36,4.14,-.10],[.57,5.00,-.22],[.73,5.90,-.24]];
+    limb(spine,[.76,.585,.464,.423,.345,.245,.154,.071]);
+
+    function buildHeartwood() {
+      const cell=.085, padding=.28;
+      const bones=[], groups=[], low=[Infinity,Infinity,Infinity], high=low.map(()=>-Infinity);
+      for(const [number,{path,widths,heights,phase}] of limbs.entries()) {
+        const curve=[], steps=(path.length-1)*4, elliptical=widths!==heights;
+        let guide, distance=0, prev=at(path,0);
+        const wrap=barkWrap(TAU*Math.max(...widths)*.88);
+        for(let j=0;j<steps;j++) {
+          const t=(j+.5)/steps,end=at(path,(j+1)/steps),delta=sub(end,prev),length=Math.hypot(...delta);
+          if(length<.0001) continue;
+          const dir=scale(delta,1/length);
+          if(!guide) guide=Math.abs(dir[1])<.83?[0,1,0]:[1,0,0];
+          const u=elliptical ? unit(cross(dir,[0,1,0])) : unit(sub(guide,scale(dir,dot(guide,dir))));
+          const v=cross(dir,u);guide=u;
+          const k=t*(widths.length-1), i=Math.floor(k), f=k-i;
+          const w=widths[i]+f*(widths[i+1]-widths[i]),h=heights[i]+f*(heights[i+1]-heights[i]);
+          const radius=Math.max(w,h)+padding;
+          const min=prev.map((x,i)=>Math.min(x,end[i])-radius);
+          const max=prev.map((x,i)=>Math.max(x,end[i])+radius);
+          for(let d=0;d<3;d++) {low[d]=Math.min(low[d],min[d]);high[d]=Math.max(high[d],max[d]);}
+          curve.push(bones.length);
+          bones.push({p:prev,dir,u,v,w,h,length,distance,min,max,number,phase,wrap});
+          prev=end; distance+=length;
+        }
+        groups.push(curve);
+      }
+      const origin=low.map(n=>Math.floor(n/cell)*cell-cell*2);
+      const size=high.map((n,i)=>Math.ceil((n-origin[i])/cell)+3);
+      const [nx,ny,nz]=size, plane=nx*ny,total=plane*nz;
+      const field=new Float32Array(total).fill(1),scratch=new Float32Array(total).fill(1);
+      const closest=new Int16Array(total).fill(-1),local=new Int16Array(total);
+      for(const curve of groups) {
+        const touched=[];
+        for(const id of curve) {
+          const {p,dir,u,v,w,h,length,distance,min,max,phase}=bones[id];
+          const lo=min.map((n,i)=>Math.max(1,Math.floor((n-origin[i])/cell)));
+          const hi=max.map((n,i)=>Math.min(size[i]-2,Math.ceil((n-origin[i])/cell)));
+          for(let z=lo[2];z<=hi[2];z++) for(let y=lo[1];y<=hi[1];y++) {
+            const dz=origin[2]+z*cell-p[2],dy=origin[1]+y*cell-p[1];
+            let i=z*plane+y*nx+lo[0];
+            for(let x=lo[0];x<=hi[0];x++,i++) {
+              const dx=origin[0]+x*cell-p[0],along=dx*dir[0]+dy*dir[1]+dz*dir[2];
+              const end=along-clamp(along,0,length);
+              const a=(dx*u[0]+dy*u[1]+dz*u[2])/w,b=(dx*v[0]+dy*v[1]+dz*v[2])/h;
+              const radius=Math.min(w,h), radial=Math.sqrt(a*a+b*b+end*end/(radius*radius));
+              let dist=(radial-1)*radius;
+              if(dist>padding) continue;
+              const angle=Math.atan2(b,a), flow=distance+clamp(along,0,length);
+              dist-=radius*(.049*Math.cos(angle*4+phase+.74*flow)+.024*Math.sin(angle*7-phase-.33*flow));
+              if(dist>=scratch[i]) continue;
+              if(scratch[i]===1)touched.push(i);
+              scratch[i]=dist;local[i]=id;
+            }
+          }
+        }
+        for(const i of touched) {
+          const d=scratch[i],old=field[i],bone=bones[local[i]];
+          const blend=clamp(bone.w*1.2,.06,.24), overlap=Math.max(0,blend-Math.abs(d-old));
+          field[i]=Math.min(d,old)-overlap*overlap/(4*blend);
+          if(d<old) closest[i]=local[i];
+          scratch[i]=1;
+        }
+      }
+      function chart(bone,p) {
+        const delta=sub(p,bone.p),angle=Math.atan2(dot(delta,bone.v)/bone.h,dot(delta,bone.u)/bone.w);
+        return [bone.phase/TAU+bone.wrap*(angle/TAU+.5),bone.distance+dot(delta,bone.dir)+bone.phase];
+      }
+      // Whole cells share both their contour vertices and their field gradient.
+      // This gives a continuous normal through the web between two limbs.
+      const edges=new Map(), info=[], firstVertex=materials.length;
+      function crossing(a,b) {
+        const key=Math.min(a,b)*total+Math.max(a,b);
+        if(edges.has(key))return edges.get(key);
+        const f=field[a]/(field[a]-field[b]);
+        const grid=i=>[i%nx,Math.floor(i/nx)%ny,Math.floor(i/plane)];
+        const p=mix(grid(a),grid(b),f).map((n,i)=>origin[i]+n*cell);
+        const n=unit([1,nx,plane].map(step=>(1-f)*(field[a+step]-field[a-step])+f*(field[b+step]-field[b-step])));
+        const id=closest[Math.abs(field[a])<Math.abs(field[b])?a:b],bone=bones[id];
+        const uv=chart(bone,p);
+        const grain=Math.sin(uv[0]*21+.8*Math.sin(uv[1]*3.4)+uv[1]*1.9);
+        const ridge=.5+.5*Math.sin(uv[0]*14-uv[1]+.7*Math.sin(uv[1]*2.3));
+        const tone=.90+.14*ridge+.055*grain;
+        const moss=clamp((1.6-p[1])*.35,0,.50)*Math.max(0,n[1])*(.45+.55*ridge);
+        const pigment=mix(scale([.398,.291,.188],tone),[.295,.338,.106],moss);
+        const index=vertex(p,n,pigment,WOOD,uv);
+        info[index-firstVertex]={p,n,pigment,id,uv};
+        edges.set(key,index);return index;
+      }
+      const variants=new Map();
+      function triangle(a,b,c) {
+        const face=[a,b,c],source=face.map(i=>info[i-firstVertex]);
+        const bone=bones[source[0].id];
+        for(let j=1;j<3;j++) {
+          const data=source[j],other=bones[data.id],same=other.number===bone.number;
+          const uv=same?data.uv.slice():chart(bone,data.p);
+          const turns=Math.round((source[0].uv[0]-uv[0])/bone.wrap);
+          if(same && !turns)continue;
+          uv[0]+=turns*bone.wrap;
+          const key=face[j]+"/"+(same?other.number:source[0].id+bones.length)+"/"+turns;
+          let index=variants.get(key);
+          if(index===undefined) {index=vertex(data.p,data.n,data.pigment,WOOD,uv);variants.set(key,index);}
+          face[j]=index;
+        }
+        faces[WOOD].push(...face);
+      }
+      const tetrahedra=[[0,1,3,7],[0,3,2,7],[0,2,6,7],[0,6,4,7],[0,4,5,7],[0,5,1,7]];
+      const corners=[0,1,nx,nx+1,plane,plane+1,plane+nx,plane+nx+1];
+      const tetraEdges=[[0,1],[1,2],[2,0],[0,3],[1,3],[2,3]];
+      const cuts=[[],[0,3,2],[0,1,4],[1,4,2,2,4,3],[1,2,5],[0,3,5,0,5,1],
+        [0,2,5,0,5,4],[3,5,4],[3,4,5],[0,4,5,0,5,2],[0,1,5,0,5,3],
+        [1,5,2],[1,2,4,2,3,4],[0,4,1],[0,2,3],[]];
+      for(let z=1;z<nz-2;z++)for(let y=1;y<ny-2;y++)for(let x=1;x<nx-2;x++) {
+        const i=z*plane+y*nx+x;
+        if(field[i]>.20 || field[i]<-.20) continue;
+        let bits=0;
+        for(let c=0;c<8;c++)if(field[i+corners[c]]<0)bits|=1<<c;
+        if(!bits||bits===255)continue;
+        for(const tet of tetrahedra) {
+          const mask=tet.reduce((sum,c,j)=>sum+(((bits>>c)&1)<<j),0);
+          const surface=cuts[mask];
+          for(let j=0;j<surface.length;j+=3) {
+            const indices=surface.slice(j,j+3).map(edge=>{
+              const [a,b]=tetraEdges[edge];
+              return crossing(i+corners[tet[a]],i+corners[tet[b]]);
+            });
+            triangle(...indices);
+          }
+        }
+      }
+      return p=>{
+        const grid=p.map((v,i)=>(v-origin[i])/cell);
+        const base=grid.map((v,i)=>clamp(Math.floor(v),1,size[i]-3));
+        const f=grid.map((v,i)=>clamp(v-base[i],0,1)),i=base[0]+base[1]*nx+base[2]*plane;
+        let d=0;
+        for(let c=0;c<8;c++)d+=field[i+corners[c]]*
+          (c&1?f[0]:1-f[0])*(c&2?f[1]:1-f[1])*(c&4?f[2]:1-f[2]);
+        return d;
+      };
+    }
+    const rootPaths=[
+      [.15,2.40,-.32,3.24],[1.02,2.30,.36,3.65],[1.86,2.75,-.30,3.29],
+      [2.62,2.39,.47,3.69],[3.45,2.82,-.41,3.23],[4.31,2.21,.31,3.63],
+      [5.13,2.75,-.38,3.11],[5.72,2.04,.39,3.42]
+    ];
+    const basalLinks=[];
+    rootPaths.forEach(([a,reach,curve,join],i)=>{
+      const onSoil=(angle,r,lift)=>{
+        const p=polar(angle,r,0);
+        p[1]=soilTop(p[0],p[2])+lift;
+        return p;
+      };
+      const route=[onSoil(a+curve,reach,-.01),onSoil(a+curve*.8,reach*.76,.065),
+        onSoil(a-curve*.2,reach*.48,.11),onSoil(a-.04,.72,.22),
+        add([-.11,1.05,.04],polar(a-.21,.47,0)),add([-.12,1.69,.11],polar(a-.51,.31,0)),
+        add([-.15,2.34,.05],polar(a-.98,.275,0)),add([.05,join,-.02],polar(a-1.40,.22,0))];
+      limb(route,[.023,.092,.18,.27,.27,.205,.152,.075],
+        [.017,.066,.115,.245,.238,.168,.115,.041]);
+      basalLinks.push({ origin:at(route,.24), angle:a+curve });
+      // A fork unites with the primary root before disappearing into the soil.
+      const q=at(route,.35),tip=onSoil(a-curve*.95,reach*1.03,-.022);
+      const joint=onSoil(a-curve*.62,reach*.71,.065);
+      tube([q,add(mix(q,joint,.55),polar(a+.8,.10,.03)),joint,tip],[.106,.083,.054,.009],9,16,ROOT);
+      if(i%2===0){
+        const p=at(route,.53), q=at(route,.82);
+        tube([p,add(mix(p,q,.36),polar(a-.4,.20,0)),add(mix(p,q,.68),polar(a-.91,.15,0)),q],
+          [.053,.079,.07,.018],9,16);
+      }
+    });
+
+    // Follow the load-bearing buttresses through the hummock into the exposed
+    // cut. Forks run diagonally along a stratum before subdividing into fibres.
+    function exposedRoot(path,radii,sides,segments) {
+      const first=materials.length;
+      tube(path,radii,sides,segments,ROOT);
+      for(let v=first;v<materials.length;v++){
+        const y=positions[v*3+1];
+        const pale=.024+.073*clamp(-y,0,1);
+        colors[v*3]+=pale;colors[v*3+1]+=.72*pale;colors[v*3+2]+=.31*pale;
+      }
+    }
+    const rootSeed=state;
+    state=0x73aa16d4;
+    basalLinks.forEach(({origin,angle},i)=>{
+      const local=angle-plotTurn;
+      const a=Math.atan2(Math.sin(local)/3.07,Math.cos(local)/3.58);
+      const hand=i%2 ? 1 : -1;
+      const spread=between(.67,1.17), descent=between(.77,1.11), meander=between(-.085,.085);
+      const girth=[.95,.58,.81,.65,.99,.54,.74,.63][i];
+      const side=(turn,depth,off=.014)=>{
+        const fall=depth*descent;
+        return plotPoint(a+turn*spread+meander*Math.sin(fall*4.2)*fall,soilLip(fall)+off,-fall);
+      };
+      const neck=plotPoint(a+hand*.04,.89,.04),lip=plotPoint(a,1.002,.018);
+      const lines=[origin,add(mix(origin,neck,.54),polar(angle+hand*.7,.16,-.035)),neck,
+        lip,side(hand*.014,.17),side(hand*.115,.37),side(hand*.127,.55),
+        side(hand*.205,.78),side(hand*.19,.94),side(hand*.245,1.11)];
+      if(i===0)mark("rootStudy",at(lines,.58));
+      exposedRoot(lines,[.093,.078,.073,.079,.064,.053,.044,.026,.015,.0035].map(r=>r*girth),9,33);
+      for(let fork=0;fork<(i%3===1?2:3);fork++){
+        const t=.42+fork*.15, start=at(lines,t), dir=fork%2 ? hand*.92 : -hand;
+        const angle0=[.015,.108,.14][fork]*hand, depth0=[.18,.40,.59][fork];
+        const branch=[start,side(angle0+dir*.072,depth0+.055),side(angle0+dir*.135,depth0+.15),
+          side(angle0+dir*.225,depth0+.165),side(angle0+dir*.245,depth0+.31),
+          side(angle0+dir*.327,depth0+.42)];
+        exposedRoot(branch,[.043-fork*.007,.033,.024,.018,.011,.0028].map(r=>r*girth),7,16);
+        for(let j=0;j<3;j++) {
+          const join=at(branch,.31+j*.19),sideAngle=angle0+dir*(.1+j*.05);
+          const d=depth0+.11+j*.064;
+          exposedRoot([join,side(sideAngle-dir*.034,d+.07),side(sideAngle-dir*.058,d+.15),
+            side(sideAngle-dir*.052,d+.24)],[.012,.009,.005,.0013],4,7);
+        }
+      }
+    });
+
+    state=rootSeed;
+    // Fine roots follow the cut face and fork alongside stones in the humus.
+    for(let i=0;i<40;i++) {
+      const a=i*TAU/40+between(-.045,.045), turn=between(-.23,.23), depth=between(.54,1.14);
+      const outer=i%5!==2;
+      const root=[plotPoint(a,outer ? .86 : .57,-.044),plotPoint(a-turn*.31,outer ? .92 : .76,.009),plotPoint(a+turn*.50,.96,.018),
+        plotPoint(a+turn,1.007,-.03),plotPoint(a+turn+.019,1.014,-.19),
+        plotPoint(a+turn*.77,soilLip(depth*.63)+.013,-depth*.63),
+        plotPoint(a+turn*1.15,soilLip(depth)+.014,-depth)];
+      const size=between(.43,.83);
+      tube(root,[.054,.043,.034,.029,.021,.009,.0027].map(r=>r*size),6,18,ROOT);
+      for(let twig=0;twig<4;twig++) {
+        const t=between(.54,.91), p=at(root,t), endDepth=-p[1]+between(.12,.34);
+        const spin=a+turn+between(-.085,.085);
+        const tip=plotPoint(spin,soilLip(endDepth)+.018,-endDepth);
+        const branch=[p,add(mix(p,tip,.37),polar(spin+.9,.035,.018)),add(mix(p,tip,.72),polar(spin-1.2,.026,0)),tip];
+        tube(branch,[.013,.009,.006,.0015],4,5,ROOT);
+        if(twig===0) {
+          const fork=branch[1], thread=add(fork,polar(spin+1.4,.068,-.13));
+          tube([fork,mix(fork,thread,.6),thread],[.007,.004,.001],4,3,ROOT);
+        }
+      }
+    }
+
+    // A folded blade has a central rib, curved edges and a pointed drip tip.
+    // All blades are connected to their shoot at the petiole.
+    function blade(base, angle, lift, length, width, light, material = LEAF) {
+      if (material === LEAF) leafCount++;
+      const heading = unit([Math.cos(angle),lift,Math.sin(angle)]);
+      const tangent = unit(cross(heading,[0,1,0]));
+      const up = unit(cross(tangent,heading));
+      const roll = between(-.85,.85);
+      const lateral = add(scale(tangent,Math.cos(roll)),scale(up,Math.sin(roll)));
+      const face = unit(cross(lateral,heading));
+      const olive = random(), glow = clamp(light + between(-.20,.18),0,1);
+      const dark = [.135+.046*olive,.255+.04*olive,.146-.018*olive];
+      const sun = [.40+.22*olive,.635+.125*olive,.30-.066*olive];
+      const pigment = mix(dark,sun,glow);
+      const curl = length*between(.10,.28);
+      const mid = (t) => add(add(base,scale(heading,t*length)),scale(face,Math.sin(t*Math.PI)*curl - t*t*length*.16));
+      const start = vertex(base,face,scale(pigment,.77),material);
+      // L/R normals tip toward each half of the folded surface.
+      const leftNormal = unit(add(face,scale(lateral,-.28))), rightNormal = unit(add(face,scale(lateral,.25)));
+      const bands = [[.27,.76],[.64,1]];
+      const rows = [];
+      for (const [t,w] of bands) {
+        const center=mid(t), lower=add(center,scale(face,-width*w*.17));
+        rows.push([
+          vertex(add(lower,scale(lateral,-width*w)),leftNormal,scale(pigment,.93),material),
+          vertex(center,face,scale(pigment,1.12),material),
+          vertex(add(lower,scale(lateral,width*w)),rightNormal,scale(pigment,1.01),material)
+        ]);
+      }
+      const tip=vertex(mid(1),face,scale(pigment,1.04),material), group=faces[material];
+      group.push(start,rows[0][1],rows[0][0], start,rows[0][2],rows[0][1]);
+      for (let r=0;r<rows.length-1;r++) {
+        const l=rows[r], n=rows[r+1];
+        group.push(l[0],l[1],n[0], l[1],n[1],n[0], l[1],l[2],n[1], l[2],n[2],n[1]);
+      }
+      const last = rows[rows.length-1];
+      group.push(last[0],last[1],tip,last[1],last[2],tip);
+    }
+
+    // The dashboard canopy has broad, overlapping blades. Each fig leaf has
+    // its own curved midrib, asymmetric shoulder, cupped margin and drip tip.
+    // Its UV frame follows the blade around the tree, including the underside.
+    function figLeaf(bud, angle, length, lift, light, young, landmark=false) {
+      leafCount++;
+      const heading = polar(angle,1,0), across = polar(angle+Math.PI/2,1,0);
+      const halfWidth = length * (young ? between(.18,.26) : between(.275,.365));
+      const arch = length * (young ? between(.14,.22) : between(.085,.24));
+      const droop = length * (young ? between(.08,.18) : between(.27,.49));
+      const crook = length * between(-.14,.14);
+      const roll = between(-.62,.62), twist = between(-.58,.58);
+      const fold = young ? between(.42,.75) : between(.14,.30), skew = between(-.19,.19);
+      const stalk = length * between(.058,.105);
+      const base = add(bud, add(scale(heading,stalk),[0,stalk*.48,0]));
+      tube([bud,mix(bud,base,.5),base],[.011*length,.007*length,.004*length],5,3);
+      const glow = clamp(light + between(-.16,.13) + (young ? .14 : 0),0,1);
+      const olive=between(0,1), age=between(0,1), phase=between(0,TAU);
+      const shade=young ? [.30,.24,.087] : mix([.064,.148,.064],[.116,.208,.084],olive);
+      const sun=young ? [.64,.53,.205] : mix([.389,.517,.153],[.536,.532,.158],olive);
+      const pigment = mix(shade,sun,glow);
+      const tone = between(.92,1.08);
+
+      function surface(t,s) {
+        const archHeight = Math.sin(t*Math.PI);
+        // Oval shoulders retain their breadth through the distal half, then
+        // tuck inward before the narrow drip tip.
+        const oval = Math.pow(Math.max(0,Math.sin(Math.PI*Math.pow(t,.97))),.60);
+        const tipT = clamp((t-.76)/.22,0,1);
+        const shape = oval * (1-.11*t) * (1-.62*tipT*tipT*(3-2*tipT));
+        const ripple=Math.sin(t*16.7+phase+s*2)*.032+Math.sin(t*28.8-phase)*.013;
+        const width = halfWidth*shape*(1+ripple*Math.abs(s));
+        const rollAt = roll + twist*(t-.2);
+        const side = [across[0]*Math.cos(rollAt),Math.sin(rollAt),across[2]*Math.cos(rollAt)];
+        const face = cross(side,heading);
+        const asymmetry = 1 + s*skew*Math.sin(2.7*t);
+        const offset = s*width*asymmetry + crook*archHeight*t;
+        const rib = .017*Math.exp(-Math.abs(s)*22);
+        const camber = width*(rib - fold*Math.abs(s)**1.4);
+        // The five pairs of lateral veins arch towards the pointed end.
+        const veins = Math.cos((t-.115*s*s)*Math.PI*10);
+        const corrugation = width*(.024*veins+.047*Math.sin(12*t+phase+s))*archHeight*s*s;
+        const reach = length*t*(1-.09*t*t);
+        return add(base,add(scale(heading,reach),add(scale(side,offset),
+          add(scale(face,camber+corrugation),[0,lift*length*t+arch*archHeight-droop*t*t,0]))));
+      }
+      function point(t,s) {
+        const along = sub(surface(Math.min(.9998,t+.001),s),surface(Math.max(.0002,t-.001),s));
+        const lateral = sub(surface(clamp(t,.002,.998),Math.min(1,s+.002)),
+          surface(clamp(t,.002,.998),Math.max(-1,s-.002)));
+        const normal = unit(cross(lateral,along));
+        const rib = Math.exp(-Math.abs(s)*40)*(1-t*.67);
+        const edge=Math.abs(s)**3;
+        const bronze=age>.86 ? (age-.86)*2.6*edge*t : 0;
+        const sunSide=.94+.05*Math.cos(3*s+t)+.13*rib;
+        const color = mix(scale(pigment,tone*sunSide),[.408,.302,.102],bronze);
+        color[0] += .12*rib;
+        color[1] += .075*rib;
+        return vertex(surface(t,s),normal,color,LEAF,[(s+1)*.5,t]);
+      }
+      if(landmark)mark("leaf",surface(.52,0));
+      const sides = [-1,-.68,-.26,-.028,0,.028,.26,.68,1];
+      const bands = [.035,.085,.15,.23,.32,.43,.54,.65,.75,.82,.88,.94,.975];
+      const start = point(0,0), end = point(1,0), indices = faces[LEAF];
+      let last;
+      for (const t of bands) {
+        const row = sides.map(s => point(t,s));
+        for (let i=1;i<row.length;i++) {
+          if (last) indices.push(last[i-1],last[i],row[i-1], last[i],row[i],row[i-1]);
+          else indices.push(start,row[i],row[i-1]);
+        }
+        last = row;
+      }
+      for (let i=1;i<last.length;i++) indices.push(last[i-1],last[i],end);
+    }
+
+    function leafSpray(tip, outward, size, exposure, compact = false, landmark=false) {
+      const count = compact ? 5 : 7 + Math.floor(random()*2);
+      const spin = between(-.42,.42);
+      const budHeight=(count-.35)*.034*size, top=add(tip,polar(outward,.14*size,budHeight));
+      const first=materials.length, sides=7, stride=sides+1, length=Math.hypot(...sub(top,tip));
+      for(let row=0;row<2;row++) for(let i=0;i<=sides;i++) {
+        const a=i===sides?0:i*TAU/sides, radius=(row?.008:.021)*size;
+        vertex(add(row?top:tip,polar(a,radius,0)),unit(polar(a,1,.04)),[.32,.34,.15],WOOD,
+          [spin+TAU*.021*size*i/sides,row*length]);
+      }
+      for(let i=0;i<sides;i++) {
+        const a=first+i,b=a+1;
+        faces[WOOD].push(a,b,a+stride, b,b+stride,a+stride);
+      }
+      for (let j=0;j<count;j++) {
+        // Successive nodes turn around the shoot. This places the older
+        // leathery leaves outside a tighter fan of new growth.
+        const angle = outward+spin+j*2.399963+between(-.24,.24);
+        const facing = Math.cos(angle-outward);
+        const maturity=j/(count-1);
+        const rise = between(-.17,.32) - .24*facing + maturity*.20;
+        const p = mix(tip,top,j/count);
+        figLeaf(p,angle,size*(1.19-.33*maturity)*between(.88,1.12),rise,
+          exposure-.08+.13*maturity,false,landmark && j===0);
+      }
+      // The new growth stands up in the centre of the older splayed blades.
+      for (let j=0;j<(compact?0:2);j++) {
+        figLeaf(top,outward+1.8+j*2.3,size*between(.36,.55),
+          between(.44,.81),exposure+.11,true);
+      }
+    }
+
+    function figs(wood, outward, landmark=false) {
+      const amount = landmark ? 4 : 2+Math.floor(random()*2);
+      for (let j=0;j<amount;j++) {
+        const a=outward-.8+j*(landmark?1.35:.92);
+        const base=add(wood,polar(a,.055,.015));
+        const top=add(base,polar(a,between(.13,landmark?.31:.22),-between(.11,landmark?.31:.19)));
+        tube([base,add(mix(base,top,.46),[0,.025,0]),top],[.016,.012,.009],6,5);
+        const size=between(.095,landmark?.184:.148), blush=landmark&&j===0?.98:between(.05,.91);
+        if(landmark && j===0)mark("fruit",add(top,polar(a,.12*size,-1.09*size)));
+        const profile=[[0,.067],[-.23,.16],[-.56,.49],[-.89,.82],[-1.18,1],
+          [-1.47,.85],[-1.67,.50],[-1.74,.21],[-1.72,.115],[-1.67,.008]];
+        const segments=landmark?40:28,stacks=landmark?26:18,rings=[];
+        function fruitFace(t,theta) {
+          const [h,radius]=at(profile,t);
+          const rib=Math.cos(theta*7+.8*Math.sin(2.8*t)+blush);
+          const groove=Math.cos(theta*11+1.6*t+.6*blush);
+          const asymmetry=.038*Math.sin(theta+a+.4*t)+.027*Math.cos(3*theta+.8*t);
+          const shell=radius*size*(1+asymmetry+.024*rib+.009*groove);
+          const center=add(top,polar(a,(.16*t+.065*Math.sin(2.3*t))*size,h*size));
+          return add(center,polar(theta,shell,.022*size*Math.sin(theta+a)*Math.sin(t*Math.PI)));
+        }
+        function fruitNormal(t,theta) {
+          const down=sub(fruitFace(Math.min(1,t+.001),theta),fruitFace(Math.max(0,t-.001),theta));
+          const around=sub(fruitFace(t,theta+.002),fruitFace(t,theta-.002));
+          return unit(cross(around,down));
+        }
+        function pigment(t,theta) {
+          const rose=.5+.5*Math.sin(theta-a+.85*Math.sin(4.5*t));
+          const ripe=mix([.324,.148,.256],[.482,.205,.255],rose*blush);
+          const ring=t>.83?1-.43*clamp((t-.83)/.15,0,1):1;
+          const purple=mix([.34,.286,.132],ripe,clamp((t-.045)*3,0,1));
+          return scale(purple,ring*(.94+.066*Math.cos(7*theta+1.4*t)));
+        }
+        for(let r=0;r<=stacks;r++) {
+          const t=r/stacks,ring=[];
+          for(let i=0;i<=segments;i++) {
+            const theta=i===segments?0:i*TAU/segments;
+            ring.push(vertex(fruitFace(t,theta),fruitNormal(t,theta),pigment(t,theta),FRUIT,[i/segments,t]));
+          }
+          rings.push(ring);
+          if(r)for(let i=0;i<segments;i++) {
+            const prev=rings[r-1];
+            faces[FRUIT].push(prev[i],prev[i+1],ring[i],prev[i+1],ring[i+1],ring[i]);
+          }
+        }
+        if(!landmark)continue;
+        // Tiny lenticels sit on the waxy skin. A low-discrepancy distribution
+        // gives the ripe specimen an irregular scattering without texture seams.
+        for(let k=0;k<124;k++) {
+          const t=.17+.64*((k*.754877667+.17*j)%1),theta=(k*2.399963+j*2.1)%TAU;
+          const n=fruitNormal(t,theta),p=add(fruitFace(t,theta),scale(n,size*.0023));
+          const across=unit(cross(n,[0,1,0])),up=cross(across,n);
+          const grain=(k*.618034)%1, w=size*(.008+.013*grain);
+          const shade=mix(pigment(t,theta),[.67,.505,.32],.30+.38*grain),start=materials.length;
+          vertex(p,n,shade,FRUIT,[theta/TAU,t]);
+          for(let l=0;l<5;l++) {
+            const az=l*TAU/5,knot=add(scale(across,.75*w*Math.cos(az)),scale(up,w*Math.sin(az)));
+            vertex(add(p,knot),n,shade,FRUIT,[theta/TAU,t]);
+          }
+          for(let l=0;l<5;l++)faces[FRUIT].push(start,start+1+l,start+1+(l+1)%5);
+        }
+      }
+    }
+
+    function aerialRoot(point, angle, anchored) {
+      const lean=anchored ? between(.21,.48) : between(.045,.22);
+      const wide=between(.017,.038)*(anchored?2.7:1);
+      const shift=polar(angle,lean,0);
+      const bottom=anchored ? .12 : point[1]-between(.40,1.05);
+      const height=point[1]-bottom;
+      const bow = polar(angle+1.2,anchored?.18:.051,0);
+      const root=[point,add(point,[shift[0]*.4+bow[0],-height*.23,shift[2]*.4+bow[2]]),
+        add(point,[shift[0]*.62-bow[0],-height*.62,shift[2]*.62-bow[2]]),
+        add(point,[shift[0],-height,shift[2]])];
+      tube(root,[wide,wide*.79,wide*.56,anchored?wide*.9:.003],7,12,ROOT);
+      if (anchored) {
+        const base=root[3], foot=add(base,polar(angle,.32,-.10));
+        tube([root[2],base,foot],[wide*.56,wide*1.2,.011],8,9,ROOT);
+        const twin=root.map((p,k)=>add(p,polar(angle+k*.8,wide*(k===3?1.05:.67),0)));
+        tube(twin,[wide*.6,wide*.42,wide*.55,wide*.81],6,11,ROOT);
+      }
+    }
+
+    // Four heavy scaffold limbs divide low on the trunk. The outer sprays
+    // grow from forks in these limbs, giving the crown an open Y silhouette.
+    const scaffold = [
+      [.07,2.68,1.58,4.45,.49], [2.91,2.56,1.92,3.97,-.48],
+      [1.42,3.23,1.26,4.44,-.43], [4.59,3.49,1.28,4.77,.39]
+    ].map(([a,height,reach,top,turn], i) => {
+      const joint=at(spine,(height+.11)/5.95);
+      const path=[joint, add(joint,polar(a+turn*1.8,.28,.36)),
+        polar(a+turn,reach*.52,height+(top-height)*.56),
+        polar(a+turn*.5,reach*.76,top-.18),polar(a,reach,top)];
+      const girth=[.347,.338,.255,.234][i];
+      limb(path,[girth,girth*.99,girth*.82,girth*.67,girth*.53]);
+      if(i===0)mark("fork",add(at(path,.20),[0,.10,.21]));
+      const root=at(path,.70);
+      aerialRoot(root,a+turn,i===1 || i===3);
+      return path;
+    });
+    const lowerJoints=[[0,1],[2,.73],[2,1],[1,.78],[1,1],[3,1],[0,.74]];
+    const leaders = [
+      // azimuth, radial reach, crown height, attachment height, lateral bend
+      [.06,3.09,5.36,2.68,.46],[.92,2.44,4.92,2.83,-.46],
+      [1.76,2.61,5.59,3.01,.45],[2.70,3.23,4.84,2.59,-.55],
+      [3.47,2.99,5.55,2.91,.46],[4.49,2.56,5.18,2.85,-.48],
+      [5.52,2.84,5.48,2.66,.45],
+      [.43,1.67,6.56,3.68,-.49],[2.12,1.45,6.24,3.76,.53],
+      [3.80,1.88,6.11,3.62,-.43],[5.09,1.35,6.69,4.08,.44],
+      [1.21,.79,6.94,4.88,-.38]
+    ];
+    leaders.forEach(([a,reach,height,attach,bend],index) => {
+      const outer = index<7;
+      const start=outer ? at(scaffold[lowerJoints[index][0]],lowerJoints[index][1])
+        : at(spine,clamp((attach+.11)/5.95,0,.94));
+      const end=polar(a,reach,height);
+      const across=polar(a+Math.PI/2,outer?bend*1.25:bend*.9,0);
+      const stem = outer ? scaffold[lowerJoints[index][0]] : spine;
+      const jointAt = outer ? lowerJoints[index][1] : clamp((attach+.11)/5.95,0,.94);
+      const shoulder = at(stem,Math.max(0,jointAt-.12));
+      const route=[shoulder,start,add(mix(start,end,.27),add(scale(across,.46),[0,.15,0])),
+        add(mix(start,end,.55),add(across,[0,-.11,0])),
+        add(mix(start,end,.81),add(scale(across,.42),[0,-.14,0])),end];
+      const baseRadius = outer?between(.152,.202):between(.143,.185);
+      const core=[shoulder,start,route[2],route[3],at(route,.70)];
+      limb(core,[baseRadius*.55,baseRadius,baseRadius*.90,baseRadius*.68,.076]);
+      tube([at(route,.62),at(route,.70),route[4],end],[.065,.076,.052,.021],12,15);
+      const family = between(.91,1.12);
+      const sun = clamp(.37 + .14*(height-5) - .14*Math.cos(a) + between(-.08,.08),.22,.84);
+      leafSpray(end,a,(outer?1.13:1.02)*family,sun,false,index===1);
+      const forks = outer ? 3 : index%2===0 ? 2 : 1;
+      for (let b=0;b<forks;b++) {
+        const t=[.47,.69,.83][b], sign=(index+b)%2 ? 1 : -1;
+        const p=at(route,t), direction=a+sign*between(.88,1.38);
+        const extension=outer?between(.58,1.07):between(.47,.83);
+        const rise=b===2?between(-.31,.02):between(.36,.83);
+        const q=add(p,polar(direction,extension,rise));
+        const bough=[p,add(p,polar(direction+sign*.30,extension*.31,rise*.44)),
+          add(p,polar(direction+sign*.19,extension*.71,rise*.49)),q];
+        tube(bough,[baseRadius*.54,baseRadius*.39,.057,.018],11,15);
+        const size=[.92,.77,.64][b]*family*between(.91,1.10);
+        leafSpray(q,direction,size,sun-(b===2?.21:.10),b>0);
+      }
+      if(index===1 || index===5 || index===3) figs(at(route,.88),a+.42,index===1);
+      if (index===2 || index===5) aerialRoot(at(route,.65),a+.23,false);
+    });
+
+    const woodDistance=buildHeartwood();
+
+    function barkPoint(y,angle,side,lift) {
+      const out=polar(angle,1,0),right=polar(angle-Math.PI/2,1,0);
+      const base=add(at(spine,clamp(y/5.92,0,1)),scale(right,side));
+      base[1]=y;
+      let lo=0,hi=1.10;
+      for(let i=0;i<11;i++) {
+        const mid=.5*(lo+hi);
+        if(woodDistance(add(base,scale(out,mid)))<0)lo=mid; else hi=mid;
+      }
+      return add(base,scale(out,hi+lift));
+    }
+
+    // A healed branch scar has a dark heart and a raised callus pinched at
+    // either end. It follows the surface of the actual bole, including flutes.
+    function branchScar(y,angle,width,height,landmark) {
+      const out=polar(angle,1,0),right=polar(angle-Math.PI/2,1,0);
+      const profile=[[.035,.015],[.19,.019],[.32,.011],[.43,.017],[.54,.035],[.63,.045],[.75,.028],[.89,.007],[1,-.014]];
+      const rings=[],sides=38;
+      for(let k=0;k<profile.length;k++) {
+        const [r,bulge]=profile[k], row=[];
+        for(let i=0;i<=sides;i++) {
+          const a=i===sides?0:i*TAU/sides,dx=width*r*Math.cos(a)*(1+.095*Math.sin(3*a));
+          const dy=height*r*Math.sin(a),twist=.18*dy+.055*Math.sin(dy/height*2.4);
+          const p=barkPoint(y+dy,angle,dx+twist,bulge);
+          const radial=unit(add(scale(right,Math.cos(a)/width),[0,Math.sin(a)/height,0]));
+          const slope=k>0&&k<profile.length-1?(profile[k+1][1]-profile[k-1][1])/(width*(profile[k+1][0]-profile[k-1][0])):0;
+          const n=unit(sub(out,scale(radial,slope)));
+          const tone=[.46,.61,.49,.68,.89,1.08,1,.89,.91][k];
+          row.push(vertex(p,n,scale([.41,.281,.168],tone),WOOD,[r*Math.cos(a)*.38+.7,dy+1.9]));
+        }
+        rings.push(row);
+        if(k)for(let i=0;i<sides;i++){
+          const v=rings[k-1],w=row;
+          faces[WOOD].push(v[i],w[i],v[i+1],v[i+1],w[i],w[i+1]);
+        }
+      }
+      if(landmark)mark("scar",barkPoint(y,angle,0,.02));
+    }
+    branchScar(2.11,.75,.135,.295,true);
+    branchScar(1.27,2.94,.085,.205,false);
+
+    // Longitudinal fissures let little scales of periderm stand proud of the
+    // mature bole. Each lip tapers back into the specific part of the trunk
+    // on which it was grown, including the swollen bark around the old scar.
+    state=0x73acda15;
+    for(let k=0;k<105;k++) {
+      const a=k*2.399963+between(-.27,.27),y=between(.61,3.88);
+      const width=between(.015,.057),length=between(.14,.46),wander=between(-.085,.085);
+      const phase=random()*TAU,tilt=between(-.38,.38),spark=random();
+      const tone=between(.82,1.03),lichen=y<1.6&&spark>.57;
+      const plate=lichen ? [.316,.319,.182] : [.413,.310,.225],right=polar(a-Math.PI/2,1,0);
+      const rows=[];
+      for(let row=0;row<=7;row++) {
+        const t=row/7,arc=Math.sin(t*Math.PI),radius=width*Math.max(.035,arc)**.68;
+        const center=wander*arc*Math.sin(4.4*t+phase)+tilt*length*(t-.5);
+        const sampleY=y+length*(t-.5);
+        const ridge=barkPoint(sampleY,a,center,.009+width*.24*arc);
+        const dx=sub(barkPoint(sampleY,a,center+.012,.009),barkPoint(sampleY,a,center-.012,.009));
+        const dy=sub(barkPoint(sampleY+.012,a,center,.009),barkPoint(sampleY-.012,a,center,.009));
+        let normal=unit(cross(dx,dy));if(dot(normal,polar(a,1,0))<0)normal=scale(normal,-1);
+        const uv=.37+phase+.17*Math.sin(2.8*t+phase);
+        const border=barkPoint(sampleY,a,center-radius*(1+.13*Math.sin(row*1.8+phase)),.002);
+        const rolled=barkPoint(sampleY,a,center+radius*.55,.002+width*.20*arc);
+        const shade=barkPoint(sampleY,a,center+radius,.002);
+        rows.push([vertex(border,unit(sub(normal,scale(right,.31))),scale(plate,tone*.77),WOOD,[uv-width,sampleY]),
+          vertex(ridge,normal,scale(plate,tone*1.04),WOOD,[uv,sampleY]),
+          vertex(rolled,unit(add(normal,scale(right,.26))),scale(plate,tone*1.13),WOOD,[uv+width*.55,sampleY]),
+          vertex(shade,unit(add(normal,scale(right,.55))),scale(plate,tone*.68),WOOD,[uv+width,sampleY])]);
+        if(row)for(let col=0;col<3;col++){
+          const v=rows[row-1],w=rows[row];
+          faces[WOOD].push(v[col],w[col],v[col+1],v[col+1],w[col],w[col+1]);
+        }
+      }
+    }
+
+    // Keep the floor arrangement independent of the number of leaves in the crown.
+    state=0x8a31bff4;
+    // The Canopy plots have irregular slate treads set into their moss carpet.
+    // Each slab has a broken edge, a bevel that catches light, and its own top.
+    function slate(x,z,width,depth,height,heading,rise) {
+      const sides=20, base=soilTop(x,z)+rise, rings=[[],[],[],[]], shape=[];
+      const c=Math.cos(heading), s=Math.sin(heading);
+      const tint=between(.91,1.07), tiltX=between(-.032,.032), tiltZ=between(-.046,.046);
+      for(let i=0;i<sides;i++) {
+        const a=TAU*i/sides+between(-.041,.041),ca=Math.cos(a),sa=Math.sin(a);
+        const corner=(Math.abs(ca)**7+Math.abs(sa)**7)**(-1/7);
+        const uneven=between(.86,1.10), dx=width*ca*corner*.5*uneven, dz=depth*sa*corner*.5*uneven;
+        shape.push([dx*c-dz*s,dx*s+dz*c]);
+      }
+      const topNormal=unit([-tiltX,1,-tiltZ]);
+      const topCenter=vertex([x,base+height+.009,z],topNormal,[.362*tint,.369*tint,.382*tint],STONE);
+      for(let i=0;i<sides;i++) {
+        const [dx,dz]=shape[i], grain=between(.91,1.08), edge=unit([dx,0,dz]);
+        const bevel=between(.94,.99), y=base+dx*tiltX+dz*tiltZ;
+        rings[0].push(vertex([x+dx*.95,y-.13,z+dz*.95],edge,[.134*grain,.146*grain,.151*grain],STONE));
+        rings[1].push(vertex([x+dx*.987,y+height*.43,z+dz*.987],edge,
+          [.167*grain,.175*grain,.184*grain],STONE));
+        rings[2].push(vertex([x+dx,y+height*.77,z+dz],unit([edge[0],.12,edge[2]]),
+          [.245*grain,.254*grain,.268*grain],STONE));
+        rings[3].push(vertex([x+dx*bevel,y+height,z+dz*bevel],topNormal,
+          [.374*tint*grain,.389*tint*grain,.402*tint*grain],STONE));
+      }
+      for(let i=0;i<sides;i++){
+        const j=(i+1)%sides;
+        for(let k=0;k<3;k++){
+          const a=rings[k][i],b=rings[k][j],c=rings[k+1][i],d=rings[k+1][j];
+          faces[STONE].push(a,c,b,b,c,d);
+        }
+        faces[STONE].push(topCenter,rings[3][j],rings[3][i]);
+      }
+      // Flakes cleave away from the top along a branching hairline. The
+      // unworn shoulders collect moss while the centre of each tread stays clear.
+      const finishY=(dx,dz)=>base+height+dx*tiltX+dz*tiltZ+.013;
+      const spin=Math.floor(random()*sides);
+      for(let i=0;i<sides;i++) {
+        if((i+spin)%9>4)continue;
+        const next=(i+1)%sides,mid=mix(shape[i],shape[next],.52), inset=between(.69,.95);
+        const a=vertex([x+shape[i][0]*.97,finishY(shape[i][0],shape[i][1]),z+shape[i][1]*.97],
+          topNormal,[.25,.263,.107],MOSS);
+        const b=vertex([x+shape[next][0]*.96,finishY(shape[next][0],shape[next][1]),z+shape[next][1]*.96],
+          topNormal,[.28,.299,.104],MOSS);
+        const d=vertex([x+mid[0]*inset,finishY(mid[0]*inset,mid[1]*inset)+.004,z+mid[1]*inset],
+          topNormal,[.31,.354,.115],MOSS);
+        faces[MOSS].push(a,b,d);
+        for(let j=0;j<24;j++) {
+          const q=mix(shape[i],shape[next],random()),r=between(inset+.015,.98);
+          const dx=q[0]*r,dz=q[1]*r,base=[x+dx,finishY(dx,dz),z+dz];
+          const angle=random()*TAU,l=between(.014,.048),w=l*between(.13,.19),n=unit(polar(angle,.51,1));
+          const hue=scale([.364,.407,.119],between(.78,1.15)),start=materials.length;
+          vertex(add(base,polar(angle-1.57,w,0)),n,scale(hue,.82),MOSS);
+          vertex(add(base,polar(angle+1.57,w,0)),n,scale(hue,.82),MOSS);
+          vertex(add(base,polar(angle,l*.64,l)),n,hue,MOSS);
+          faces[MOSS].push(start,start+1,start+2);
+        }
+      }
+      const corner=shape[(spin+3)%sides];
+      for(let line=0;line<2;line++) {
+        const start=mix(corner,[0,0],line?.49:.13),end=line ? [start[0]+width*.15,start[1]-depth*.08] : [0,0];
+        let prev;
+        for(let k=0;k<8;k++) {
+          const t=k/7,q=mix(start,end,t);
+          const dx=q[0]+.02*Math.sin(15*t+spin)*Math.sin(Math.PI*t),dz=q[1]+.016*Math.sin(19*t)*Math.sin(Math.PI*t);
+          const w=.006*(1-t)+.001,row=[];
+          for(let lip=0;lip<3;lip++) {
+            const color=[[.22,.224,.239],[.243,.251,.254],[.432,.43,.432]][lip];
+            row.push(vertex([x+dx+(lip-1)*w,finishY(dx,dz)+.002,z+dz],topNormal,color,STONE));
+          }
+          if(prev)for(let j=0;j<2;j++)faces[STONE].push(prev[j],row[j],prev[j+1],prev[j+1],row[j],row[j+1]);
+          prev=row;
+        }
+      }
+    }
+    const steps=[[1.74,.41,1.52,.76,.20,-.28],[1.52,1.29,1.80,.87,.18,-.34],
+      [1.02,2.25,1.96,.96,.16,-.21]];
+    steps.forEach(([x,z,w,d,h,heading])=>slate(x,z,w,d,h,heading,.025));
+    function onPath(x,z,padding=0) {
+      return steps.some(([cx,cz,w,d,,angle])=>{
+        const dx=x-cx,dz=z-cz,c=Math.cos(angle),s=Math.sin(angle);
+        return Math.abs(dx*c+dz*s)<w*.52+padding && Math.abs(-dx*s+dz*c)<d*.52+padding;
+      });
+    }
+    function clast(center,size,pigment,material) {
+      const rows=4,sides=7,start=materials.length,phase=random()*TAU,shear=between(-.27,.27);
+      for(let row=0;row<=rows;row++) {
+        const e=(row/rows-.5)*Math.PI;
+        for(let i=0;i<sides;i++) {
+          const a=i*TAU/sides+phase,nx=Math.cos(e)*Math.cos(a),ny=Math.sin(e),nz=Math.cos(e)*Math.sin(a);
+          const irregular=1+.15*Math.sin(a*3.1+e*2.3+phase)+.09*Math.cos(a*2-e*3.1);
+          const p=add(center,[(nx+shear*ny)*size[0]*irregular,ny*size[1]*irregular,nz*size[2]*irregular]);
+          const n=unit([nx/size[0],ny/size[1],nz/size[2]]);
+          vertex(p,n,scale(pigment,.94+.11*Math.sin(3.5*a+e+phase)),material);
+          if(row<rows){
+            const j=start+row*sides+i,k=start+row*sides+(i+1)%sides;
+            faces[material].push(j,j+sides,k,k,j+sides,k+sides);
+          }
+        }
+      }
+    }
+    for(let i=0;i<156;i++) {
+      const a=random()*TAU, depth=between(.11,.84), size=between(.021,.073)*(i%7===0?1.8:1);
+      const p=plotPoint(a,soilLip(depth)-size*.055,-depth), shade=between(.24,.39);
+      clast(p,[size*between(.78,1.40),size*between(.63,.97),size],[shade,shade*.91,shade*.77],STONE);
+    }
+    // Cushions over stones and intermittent moss draping over the cut edge.
+    for(let i=0;i<125;i++) {
+      const a=random()*TAU,r=i<73?between(.938,1.0):between(.38,.93);
+      const p=plotPoint(a,r),size=between(.075,.28);
+      if(onPath(p[0],p[2],size*.56))continue;
+      const moss=between(.22,.38);
+      p[1]-=size*.12;
+      clast(p,[size,size*between(.27,.42),size*.82],[moss*.85,moss,moss*.36],MOSS);
+    }
+    const boulders=[[-1.75,1.45,.43],[-1.32,1.64,.26],[-2.37,-.82,.38],
+      [.84,-1.95,.31],[2.28,-.80,.25],[-.67,2.41,.23]];
+    boulders.forEach(([x,z,k])=>{
+      const y=soilTop(x,z);
+      clast([x,y-.02,z],[k,k*.70,k*.87],[.34,.325,.268],STONE);
+      clast([x-.05*k,y+k*.39,z-.13*k],[k*.88,k*.33,k*.79],[.299,.352,.125],MOSS);
+    });
+    // Fine moss stems break the top silhouette, particularly where the
+    // green mat curls over the dark cross-section at the forest floor.
+    for(let patch=0;patch<160;patch++) {
+      const a=random()*TAU, r=patch<100 ? between(.953,1.002) : between(.32,.94);
+      const center=plotPoint(a,r), color=mix([.195,.263,.074],[.438,.474,.138],random());
+      const length=between(.028,.085), density=6+Math.floor(random()*10);
+      for(let tuft=0;tuft<density;tuft++) {
+        const spin=random()*TAU, d=between(.009,.109);
+        const x=center[0]+Math.cos(spin)*d,z=center[2]+Math.sin(spin)*d;
+        if(onPath(x,z,.02))continue;
+        const base=[x,soilTop(x,z)+.008,z], l=length*between(.65,1.31);
+        const above=add(base,polar(spin,l*.48,l)),w=l*.135;
+        const n=unit(polar(spin,.53,1));
+        const a0=vertex(add(base,polar(spin-1.57,w,0)),n,scale(color,.74),MOSS);
+        const a1=vertex(add(base,polar(spin+1.57,w,0)),n,scale(color,.74),MOSS);
+        const a2=vertex(above,n,scale(color,1.13),MOSS);
+        faces[MOSS].push(a0,a1,a2);
+      }
+    }
+    for(let i=0;i<91;i++) {
+      const a=random()*TAU,p=plotPoint(a,between(.25,.97),.02);
+      if(onPath(p[0],p[2],.02))continue;
+      const spin=random()*TAU,l=between(.07,.17),w=l*between(.20,.34), n=[0,1,0];
+      const pigment=mix([.257,.167,.077],[.468,.308,.116],random());
+      const base=vertex(p,n,scale(pigment,.82),MOSS),middle=add(p,polar(spin,l*.48,.028));
+      const rib=vertex(middle,n,scale(pigment,1.12),MOSS);
+      const left=vertex(add(middle,polar(spin-1.58,w,-.018)),n,pigment,MOSS);
+      const right=vertex(add(middle,polar(spin+1.58,w,-.015)),n,scale(pigment,.88),MOSS);
+      const tip=vertex(add(p,polar(spin,l,.01)),n,pigment,MOSS);
+      faces[MOSS].push(base,left,rib,base,rib,right,rib,left,tip,rib,tip,right);
+    }
+    // Ferns are concentrated in the plot's corners, leaving the bark flares
+    // and slate path readable. Pinnae shorten toward the curved frond tips.
+    function pinna(origin,tangent,side,reach,width,forward,pigment) {
+      const heading=unit(add(side,scale(tangent,forward)));
+      const widthAxis=unit(sub(tangent,scale(heading,dot(tangent,heading))));
+      let normal=unit(cross(heading,widthAxis));
+      if(normal[1]<0)normal=scale(normal,-1);
+      const rows=[], start=vertex(origin,normal,scale(pigment,.81),MOSS);
+      for(const [t,w] of [[.17,.82],[.39,1],[.55,.55],[.64,.65],[.83,.30]]) {
+        const center=add(add(origin,scale(heading,t*reach)),scale(normal,Math.sin(t*Math.PI)*.06*reach));
+        const half=w*width;
+        rows.push([
+          vertex(add(center,scale(widthAxis,-half)),normal,scale(pigment,.91),MOSS),
+          vertex(add(center,scale(normal,half*.17)),normal,scale(pigment,1.10),MOSS),
+          vertex(add(center,scale(widthAxis,half)),normal,pigment,MOSS)]);
+      }
+      const tip=vertex(add(add(origin,scale(heading,reach)),scale(normal,-.06*reach)),normal,pigment,MOSS);
+      const group=faces[MOSS];
+      group.push(start,rows[0][0],rows[0][1],start,rows[0][1],rows[0][2]);
+      for(let i=1;i<rows.length;i++){
+        const a=rows[i-1],b=rows[i];
+        group.push(a[0],b[0],a[1],a[1],b[0],b[1],a[1],b[1],a[2],a[2],b[1],b[2]);
+      }
+      const last=rows[rows.length-1];
+      group.push(last[0],tip,last[1],last[1],tip,last[2]);
+    }
+    const fernBeds=[[-1.90,2.00,1.33],[-2.45,1.40,.78],[2.65,1.02,1.50],
+      [2.80,.17,.88],[-1.97,-1.58,1.30],[-1.42,-1.96,.83],[2.07,-1.73,1.18],
+      [-.40,-2.45,.93]];
+    fernBeds.forEach(([x,z,plantSize])=>{
+      const base=[x,soilTop(x,z)+.018,z], angle=random()*TAU;
+      for(let f=0;f<8;f++) {
+        const heading=angle+f*TAU/8+between(-.19,.19),length=plantSize*between(.66,1.01);
+        const path=[base,add(base,polar(heading,length*.14,length*.46)),
+          add(base,polar(heading-.09,length*.57,length*.86)),add(base,polar(heading-.06,length,length*.73))];
+        tube(path,[.011,.008,.004,.0015],4,6,ROOT);
+        const lateral=polar(heading+Math.PI/2,1,0);
+        const green=mix([.225,.335,.087],[.463,.549,.157],between(.2,.81));
+        for(let j=0;j<15;j++) {
+          const t=.105+.058*j, spread=length*.30*Math.sin(Math.PI*t)**.57*(1-.56*t);
+          const tangent=unit(sub(at(path,t+.007),at(path,t-.007)));
+          for(const side of [-1,1]) {
+            const from=at(path,t+(side>0?.009:0)),ell=spread*between(.92,1.06);
+            pinna(from,tangent,scale(lateral,side),ell,ell*.18,.26+t*.62,green);
+          }
+        }
+      }
+    });
+    // Small broadleaf shoots nest between the ferns and larger surface roots.
+    const shoots=[[-1.22,1.23,1.24],[-1.47,.89,.66],[1.15,-1.01,1.38],[1.79,-.82,1.04],
+      [-.58,-1.51,.87],[2.13,.04,.73]];
+    shoots.forEach(([x,z,h])=>{
+      const base=[x,soilTop(x,z)+.01,z], spin=random()*TAU;
+      const crown=add(base,polar(spin,.09,h)),bend=add(base,polar(spin+.3,.035,h*.55));
+      tube([base,bend,crown],[.012,.009,.004],5,6,WOOD);
+      for(let j=0;j<6;j++) {
+        const t=.39+j*.105, length=h*(.46-.017*j), angle=spin+j*2.58;
+        blade(at([base,bend,crown],t),angle,between(.16,.68),length,length*.24,.47+j*.039,MOSS);
+      }
+    });
+    for(let i=0;i<135;i++) {
+      const p=plotPoint(random()*TAU,between(.26,.96));
+      if(onPath(p[0],p[2],.05))continue;
+      const size=between(.065,.19), spin=random()*TAU, leaves=4+Math.floor(random()*3);
+      for(let j=0;j<leaves;j++) {
+        const ell=size*between(.7,1.15);
+        blade(p,spin+j*TAU/leaves,between(.12,.78),ell,ell*.19,between(.20,.64),MOSS);
+      }
+    }
+
+    const count=faces.reduce((n,list)=>n+list.length,0);
+    const indices=materials.length>65535 ? new Uint32Array(count) : new Uint16Array(count);
+    const ranges={}, names=["wood","leaves","soil","moss","roots","stone","fruit"];
+    let offset=0;
+    faces.forEach((list,id)=>{
+      indices.set(list,offset);
+      ranges[names[id]]={start:offset,count:list.length};
+      offset+=list.length;
+    });
+    model = {
+      positions:new Float32Array(positions), normals:new Float32Array(normals), colors:new Float32Array(colors),
+      surfaceUVs:new Float32Array(surfaceUVs),
+      indices, materials:new Uint8Array(materials), ranges, bounds:{min:minimum,max:maximum}, leafCount,
+      anchors
+    };
+    return model;
+  }
+  window.SproutlyTreeModel = {create};
+})();
