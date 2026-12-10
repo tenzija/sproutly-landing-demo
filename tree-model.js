@@ -753,21 +753,35 @@
       for (let j=0;j<amount;j++) {
         const a=outward-.8+j*(landmark?1.35:.92);
         const base=add(wood,polar(a,.055,.015));
-        const top=add(base,polar(a,between(.13,landmark?.31:.22),-between(.11,landmark?.31:.19)));
-        tube([base,add(mix(base,top,.46),[0,.025,0]),top],[.016,.012,.009],6,5);
-        const size=landmark?between(.095,.184):between(.059,.101), blush=landmark&&j===0?.98:between(.05,.91);
-        if(landmark && j===0)mark("fruit",add(top,polar(a,.12*size,-1.09*size)));
-        const profile=[[0,.067],[-.23,.16],[-.56,.49],[-.89,.82],[-1.18,1],
-          [-1.47,.85],[-1.67,.50],[-1.74,.21],[-1.72,.115],[-1.67,.008]];
-        const segments=landmark?40:28,stacks=landmark?26:18,rings=[];
+        const reach=between(.13,landmark?.31:.22), drop=between(.11,landmark?.31:.19);
+        const top=add(base,polar(a,reach,-drop));
+        const stemStart=materials.length;
+        tube([base,add(base,polar(a-.18,reach*.34,.023)),add(base,polar(a+.09,reach*.75,-drop*.31)),top],
+          [.029,.022,.014,.022],9,9);
+        for(let v=stemStart;v<materials.length;v++) {
+          const t=Math.floor((v-stemStart)/10)/9, ridges=.5+.5*Math.cos((v-stemStart)%10*TAU/9*3);
+          const olive=mix([.325,.291,.167],[.296,.351,.128],t);
+          for(let k=0;k<3;k++)colors[3*v+k]=olive[k]*(.88+.16*ridges);
+        }
+        const size=landmark ? between(.095,.184)*(j===0?1.35:.89) : between(.059,.101);
+        const blush=landmark&&j===0?.98:between(.05,.91);
+        const phase=a+.61*j, ripe=clamp((blush-.16)/.8,0,1);
+        const tilt=(landmark && j===0?.95:.13+.47*ripe+.12*Math.sin(2*a+j));
+        const axis=unit(polar(a,tilt,-1)),front=unit(polar(a,1,tilt)),side=polar(a+Math.PI/2,1,0);
+        const profile=[[0,.10],[.10,.17],[.22,.23],[.36,.49],[.55,.75],[.81,.94],
+          [1.10,1],[1.35,.95],[1.55,.76],[1.66,.48],[1.70,.27],[1.73,.15],[1.67,.084],[1.62,.005]];
+        const segments=landmark?48:26,stacks=landmark?32:18,rings=[];
         function fruitFace(t,theta) {
-          const [h,radius]=at(profile,t);
-          const rib=Math.cos(theta*7+.8*Math.sin(2.8*t)+blush);
-          const groove=Math.cos(theta*11+1.6*t+.6*blush);
-          const asymmetry=.038*Math.sin(theta+a+.4*t)+.027*Math.cos(3*theta+.8*t);
-          const shell=radius*size*(1+asymmetry+.024*rib+.009*groove);
-          const center=add(top,polar(a,(.16*t+.065*Math.sin(2.3*t))*size,h*size));
-          return add(center,polar(theta,shell,.022*size*Math.sin(theta+a)*Math.sin(t*Math.PI)));
+          const [h,radius]=at(profile,t), belly=Math.sin(Math.PI*t);
+          const rib=Math.cos(7*theta+.63*Math.sin(3*t+phase)+blush);
+          const sideBias=.072*Math.cos(theta+phase)*(1.1-t)+.032*Math.cos(3*theta+.8*t);
+          const seam=(.5+.5*Math.cos(theta+phase+.57*t))**38;
+          const shell=radius*size*(.91+.09*ripe)*(1+sideBias+.037*rib-.068*seam*belly);
+          const depth=h*(.79+.21*ripe+.085*Math.sin(phase));
+          const sag=scale(side,size*(.13*Math.sin(Math.PI*.89*t+phase)-.13*Math.sin(phase)));
+          const center=add(top,add(scale(axis,depth*size),sag));
+          const around=add(scale(front,Math.cos(theta)),scale(side,(1-.055*ripe)*Math.sin(theta)));
+          return add(center,add(scale(around,shell),scale(axis,.044*size*Math.sin(theta+phase)*belly)));
         }
         function fruitNormal(t,theta) {
           const down=sub(fruitFace(Math.min(1,t+.001),theta),fruitFace(Math.max(0,t-.001),theta));
@@ -775,13 +789,16 @@
           return unit(cross(around,down));
         }
         function pigment(t,theta) {
-          const rose=.5+.5*Math.sin(theta-a+.85*Math.sin(4.5*t));
-          const plum=mix([.324,.148,.256],[.482,.205,.255],rose*blush);
-          const ripe=mix([.265,.333,.127],plum,clamp((blush-.18)/.64,0,1));
-          const ring=t>.83?1-.43*clamp((t-.83)/.15,0,1):1;
-          const purple=mix([.34,.286,.132],ripe,clamp((t-.045)*3,0,1));
-          return scale(purple,ring*(.94+.066*Math.cos(7*theta+1.4*t)));
+          const stripe=.5+.5*Math.cos(7*theta+.63*Math.sin(3*t+phase)+blush);
+          const flush=.5+.5*Math.cos(theta+.64*Math.sin(t*3.7)+phase);
+          const green=mix([.29,.35,.15],[.44,.43,.225],flush*.68+stripe*.27);
+          const plum=mix([.196,.14,.182],[.405,.194,.204],.14+.68*flush+.15*stripe);
+          const mature=clamp(ripe*(1.1+.19*Math.sin(theta-phase))+.41*t-.13*stripe-.15,0,1);
+          const skin=mix(green,plum,mature);
+          const neck=clamp(1-t*(3.5+flush*3),0,1);
+          return scale(mix(skin,[.308,.341,.151],neck*.8),(.94+.09*stripe)*(1-.50*clamp((t-.84)/.14,0,1)));
         }
+        if(landmark && j===0)mark("fruit",fruitFace(.53,-.14));
         for(let r=0;r<=stacks;r++) {
           const t=r/stacks,ring=[];
           for(let i=0;i<=segments;i++) {
@@ -795,14 +812,58 @@
           }
         }
         if(!landmark)continue;
+        // Expansion of the ripe cheek leaves a few shallow corky splits. The
+        // ribbons follow the skin around the bulge and taper shut at either end.
+        if(ripe>.70)for(let split=0;split<6;split++) {
+          const angle=.39+.98*split+.21*Math.sin(8*split+phase);
+          const startT=.40+.17*(.5+.5*Math.cos(3.4*split));
+          const span=.14+.085*(.5+.5*Math.sin(7.1*split+phase));
+          let prev;
+          for(let row=0;row<=11;row++) {
+            const t=row/11,v=startT+span*t,open=.015*Math.sin(Math.PI*t)**.8;
+            const curve=angle+.08*Math.sin(t*5.6+phase)+.029*Math.sin(t*19+split)+.09*t;
+            const ids=[];
+            for(let edge=-1;edge<=1;edge++) {
+              const theta=curve+edge*open,n=fruitNormal(v,theta);
+              const p=add(fruitFace(v,theta),scale(n,size*(edge===0?.007:.010)));
+              const shade=mix(pigment(v,theta),[.57,.394,.276],edge===0?.69:.25);
+              ids.push(vertex(p,n,shade,FRUIT,[((theta/TAU)%1+1)%1,v]));
+            }
+            if(prev)for(let k=0;k<2;k++)faces[FRUIT].push(prev[k],prev[k+1],ids[k],prev[k+1],ids[k+1],ids[k]);
+            prev=ids;
+          }
+        }
+        // Folded bracts overlap around the ostiole. Their curled tips turn
+        // into the opening, leaving a small wine-dark central pore.
+        for(let bract=0;bract<6;bract++) {
+          const angle=bract*TAU/6+phase,rows=[];
+          for(let row=0;row<=4;row++) {
+            const t=row/4,span=(.44*(1-t)+.08)*(.87+.13*Math.sin(2*bract)),ids=[];
+            for(let col=-1;col<=1;col++) {
+              const theta=angle+span*col+.28*t;
+              const v=.819+.146*t+.012*col*col+.004*Math.sin(bract);
+              const normal=fruitNormal(v,theta);
+              const lift=.009+.017*(1-Math.abs(col))+.009*Math.sin(Math.PI*t);
+              const p=add(fruitFace(v,theta),scale(normal,size*lift));
+              const shade=mix([.437,.299,.179],[.263,.122,.107],.24+.58*t+.08*Math.sin(bract));
+              ids.push(vertex(p,normal,scale(shade,col===0?1.1:.89),FRUIT,[((theta/TAU)%1+1)%1,v]));
+            }
+            if(row)for(let k=0;k<2;k++) {
+              const prev=rows[row-1];
+              faces[FRUIT].push(prev[k],prev[k+1],ids[k],prev[k+1],ids[k+1],ids[k]);
+            }
+            rows.push(ids);
+          }
+        }
         // Tiny lenticels sit on the waxy skin. A low-discrepancy distribution
         // gives the ripe specimen an irregular scattering without texture seams.
         for(let k=0;k<124;k++) {
-          const t=.17+.64*((k*.754877667+.17*j)%1),theta=(k*2.399963+j*2.1)%TAU;
-          const n=fruitNormal(t,theta),p=add(fruitFace(t,theta),scale(n,size*.0023));
+          const scatter=.5+.5*Math.sin(37.13*k+phase*17.1);
+          const t=.18+.63*((k*.754877667+.17*j+.054*scatter)%1),theta=(k*2.399963+j*2.1+.21*scatter)%TAU;
+          const n=fruitNormal(t,theta),p=add(fruitFace(t,theta),scale(n,size*.003));
           const across=unit(cross(n,[0,1,0])),up=cross(across,n);
-          const grain=(k*.618034)%1, w=size*(.008+.013*grain);
-          const shade=mix(pigment(t,theta),[.67,.505,.32],.30+.38*grain),start=materials.length;
+          const grain=(k*.618034)%1, w=size*(.008+.015*grain);
+          const shade=mix(pigment(t,theta),[.64,.50,.39],.24+.34*grain),start=materials.length;
           vertex(p,n,shade,FRUIT,[theta/TAU,t]);
           for(let l=0;l<5;l++) {
             const az=l*TAU/5,knot=add(scale(across,.75*w*Math.cos(az)),scale(up,w*Math.sin(az)));
@@ -977,6 +1038,43 @@
     branchScar(2.11,.75,.135,.295,true);
     branchScar(1.27,2.94,.085,.205,false);
 
+    // Find the bark surface in the fork where litter and rain collect.
+    // The fern's outer blades fold over the limb around upright young fronds.
+    const forkBed=at(scaffold[1],.54),bedNormal=unit([.24,.82,.52]);
+    let lower=0,upper=.65;
+    for(let i=0;i<13;i++) {
+      const mid=(lower+upper)*.5;
+      if(woodDistance(add(forkBed,scale(bedNormal,mid)))<0)lower=mid; else upper=mid;
+    }
+    const rosette=add(forkBed,scale(bedNormal,upper-.016));
+    clast(rosette,[.105,.038,.092],[.216,.201,.100],MOSS);
+    for(let frond=0;frond<12;frond++) {
+      const turn=frond*2.399963+.48,young=frond/12,heading=polar(turn,1,0),side=polar(turn+Math.PI/2,1,0);
+      const length=(.74-.36*young)*(.85+.13*Math.cos(frond*4.79)),w=length*(.080+.013*Math.sin(frond));
+      const base=add(rosette,polar(turn,.047*(1-young),0)),first=materials.length;
+      let prev;
+      for(let j=0;j<=14;j++) {
+        const t=j/14,arc=Math.sin(Math.PI*t),width=w*(.035+.98*Math.sin(Math.PI*t**1.13)**.68);
+        const run=length*(.10*t+(.84-.29*young)*t*t),rise=length*((.36+.46*young)*t+(.51-.31*young)*arc);
+        const curl=t*t*(.19*Math.sin(turn*.72)+.10*Math.cos(5*t+turn));
+        const center=add(base,add(polar(turn,run,rise),scale(side,curl*length)));
+        const tilt=(.36+.46*young)+(.51-.31*young)*Math.PI*Math.cos(Math.PI*t);
+        const n=unit(add(scale(heading,-tilt),[0,.10+2*(.84-.29*young)*t,0]));
+        const row=[];
+        for(const s of [-1,-.10,0,.10,1]) {
+          const wave=Math.sin(17.5*t+turn+1.3*s)*.19*Math.abs(s);
+          const across=width*s*(1+wave);
+          const p=add(center,add(scale(side,across),scale(n,width*(.13*s*s+wave+.085*(s===0)))));
+          const normal=unit(add(n,scale(side,-.25*s-wave)));
+          const pigment=mix([.132,.241,.098],[.303,.399,.139],.28+.42*young+.20*arc);
+          row.push(vertex(p,normal,scale(pigment,s===0?1.28:1+.13*wave),LEAF,[(s+1)*.5,t]));
+        }
+        if(prev)for(let k=0;k<4;k++)faces[LEAF].push(prev[k],prev[k+1],row[k],prev[k+1],row[k+1],row[k]);
+        prev=row;
+      }
+      leafFrames.push({first,count:materials.length-first,base:shapedPoint(base),axis:heading});
+    }
+
     // Longitudinal fissures let little scales of periderm stand proud of the
     // mature bole. Each lip tapers back into the specific part of the trunk
     // on which it was grown, including the swollen bark around the old scar.
@@ -1013,6 +1111,26 @@
 
     // Keep the floor arrangement independent of the number of leaves in the crown.
     state=0x8a31bff4;
+    function fallenLeaf(x,z,angle,length,width,pigment,heightAt) {
+      const heading=polar(angle,1,0),across=polar(angle+Math.PI/2,1,0),phase=angle+3.7*x;
+      let last;
+      for(let j=0;j<=9;j++) {
+        const t=j/9,arc=Math.sin(Math.PI*t),row=[];
+        for(const s of [-1,-.13,0,.13,1]) {
+          const notch=j===6 && s===1 ? .62 : 1;
+          const outline=width*(.013+.99*arc**.69)*(1-.22*t)*notch;
+          const lateral=s*outline+.08*length*arc*Math.sin(phase);
+          const dx=x+heading[0]*length*t+across[0]*lateral,dz=z+heading[2]*length*t+across[2]*lateral;
+          const curled=(.15+.09*Math.sin(phase+s))*s*s*arc+.09*t**3;
+          const lift=length*curled+.003+(s===0?.011*arc:0);
+          const n=unit(add([0,1,0],scale(across,-s*(.46+.27*Math.sin(phase)))));
+          row.push(vertex([dx,heightAt(dx,dz)+lift,dz],n,
+            scale(pigment,s===0?1.34:.90+.09*Math.cos(phase+31*t+.6*s)),MOSS));
+        }
+        if(last)for(let k=0;k<4;k++)faces[MOSS].push(last[k],last[k+1],row[k],last[k+1],row[k+1],row[k]);
+        last=row;
+      }
+    }
     // The Canopy plots have irregular slate treads set into their moss carpet.
     // Each slab has a broken edge, a bevel that catches light, and its own top.
     function slate(x,z,width,depth,height,heading,rise) {
@@ -1087,6 +1205,10 @@
           prev=row;
         }
       }
+      const lip=shape[(spin+11)%sides],edgeX=x+lip[0]*.73,edgeZ=z+lip[1]*.73;
+      const leafAngle=Math.atan2(-lip[1],-lip[0])+.45;
+      fallenLeaf(edgeX,edgeZ,leafAngle,.27+.03*spin/sides,.066,
+        [.385,.231,.103],(px,pz)=>finishY(px-x,pz-z));
     }
     const steps=[[1.74,.41,1.52,.76,.20,-.28],[1.52,1.29,1.80,.87,.18,-.34],
       [1.02,2.25,1.96,.96,.16,-.21]];
@@ -1157,14 +1279,9 @@
     for(let i=0;i<91;i++) {
       const a=random()*TAU,p=plotPoint(a,between(.25,.97),.02);
       if(onPath(p[0],p[2],.02))continue;
-      const spin=random()*TAU,l=between(.07,.17),w=l*between(.20,.34), n=[0,1,0];
+      const spin=random()*TAU,l=between(.11,.31),w=l*between(.18,.25);
       const pigment=mix([.257,.167,.077],[.468,.308,.116],random());
-      const base=vertex(p,n,scale(pigment,.82),MOSS),middle=add(p,polar(spin,l*.48,.028));
-      const rib=vertex(middle,n,scale(pigment,1.12),MOSS);
-      const left=vertex(add(middle,polar(spin-1.58,w,-.018)),n,pigment,MOSS);
-      const right=vertex(add(middle,polar(spin+1.58,w,-.015)),n,scale(pigment,.88),MOSS);
-      const tip=vertex(add(p,polar(spin,l,.01)),n,pigment,MOSS);
-      faces[MOSS].push(base,left,rib,base,rib,right,rib,left,tip,rib,tip,right);
+      fallenLeaf(p[0],p[2],spin,l,w,pigment,soilTop);
     }
     // Ferns are concentrated in the plot's corners, leaving the bark flares
     // and slate path readable. Pinnae shorten toward the curved frond tips.

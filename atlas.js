@@ -27,6 +27,7 @@
     if (document.hidden) { lastTime = 0; return; }
     const dt = lastTime ? Math.min(80, time - lastTime) : 16;
     lastTime = time;
+    if (position === undefined) target = progressAtScroll();
     if (position === undefined || motion.matches) position = target;
     else position += (target - position) * (1 - Math.exp(-dt / 78));
     if (Math.abs(target - position) < .0004) position = target;
@@ -38,21 +39,27 @@
     else lastTime = 0;
   }
 
-  function paintChapter() {
-    pending = 0;
+  function progressAtScroll() {
     const y = Math.max(0, window.scrollY);
     let start = offsets.length - 1;
     while (start > 0 && y < offsets[start]) start--;
     // The camera arrives when the next chapter's text occupies the viewport.
     const distance = offsets[start + 1] - offsets[start];
     const fraction = distance ? Math.min(1, (y - offsets[start]) / distance) : 0;
-    const progress = start + fraction;
-    target = progress;
+    return start + fraction;
+  }
+  function paintChapter() {
+    pending = 0;
+    target = progressAtScroll();
     if (!cameraFrame) cameraFrame = requestAnimationFrame(scrub);
   }
 
   function showChapter(progress) {
-    if (manualTrace && (progress < 1.64 || progress > 2.37)) {
+    const chapter = motion.matches ? Math.round(progress) : progress;
+    const exposure = ease((chapter - 1.64) / .18) * (1 - ease((chapter - 2.23) / .14));
+    const exposureChanged = exposure !== rootExposure;
+    rootExposure = exposure;
+    if (manualTrace && (chapter < 1.64 || chapter > 2.37)) {
       manualTrace = false;
       pauseTrace();
       setTrace(0, false);
@@ -60,10 +67,10 @@
       pauseTrace();
     }
     if (!manualTrace) {
-      const following = !motion.matches && progress > 2.015 && progress < 2.37;
-      const value = following ? ease((progress - 2.015) / .218) : 0;
-      if (following !== isTracing || value !== trace) setTrace(value, following);
-    }
+      const following = !motion.matches && progress > 2 && progress < 2.37;
+      const time = following ? clamp((progress - 2) / .29) : 0;
+      if (following !== isTracing || time !== traceTime) setTrace(time, following);
+    } else if (exposureChanged) setTrace(traceTime);
     const current = Math.round(progress);
     chapters.forEach((section, index) => {
       const staged = section.classList.contains("staged-chapter");
@@ -111,7 +118,12 @@
   }
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", measure, { passive: true });
-  window.addEventListener("pageshow", measure);
+  window.addEventListener("pageshow", () => {
+    // Let the browser land on a shared chapter before easing later navigation.
+    position = undefined;
+    measure();
+    requestAnimationFrame(() => root.classList.add("atlas-navigable"));
+  });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) measure(); });
   motion.addEventListener("change", onScroll);
   if ("ResizeObserver" in window) new ResizeObserver(measure).observe(document.querySelector("main"));
@@ -168,7 +180,7 @@
   const landmark = document.getElementById("root-landmark");
   const play = document.getElementById("root-play");
   const playIcon = play.querySelector("use");
-  let trace = 0, isTracing = false, manualTrace = false, playFrame = 0;
+  let traceTime = 0, rootExposure = 0, isTracing = false, manualTrace = false, playFrame = 0;
   let stations;
   function landmarks() {
     if (!stations) {
@@ -181,24 +193,34 @@
     return stations;
   }
   function updatePlay() {
-    let label = trace > 0 ? "Resume root network animation" : "Play root network animation";
-    if (motion.matches) label = trace >= 1 ? "Return to root collar" : "Next root network stage";
+    let label = traceTime > 0 ? "Resume root network animation" : "Play root network animation";
+    if (motion.matches) label = traceTime >= 1 ? "Return to root collar" : "Next root network stage";
     else if (playFrame) label = "Pause root network animation";
-    else if (trace >= 1) label = "Replay root network animation";
+    else if (traceTime >= 1) label = "Replay root network animation";
+    if (play.title === label) return;
     play.setAttribute("aria-label", label);
     play.title = label;
-    playIcon.setAttribute("href", playFrame ? "#icon-pause" : trace >= 1 ? "#icon-replay" : "#icon-play");
+    playIcon.setAttribute("href", playFrame ? "#icon-pause" : traceTime >= 1 ? "#icon-replay" : "#icon-play");
   }
-  function setTrace(value, active = true) {
-    trace = clamp(value);
+  function setTrace(time, active = true) {
+    traceTime = clamp(time);
     isTracing = active;
-    const percent = Math.round(100 * trace);
-    const name = landmarks().filter(([at]) => trace >= at).at(-1)[1];
+    // Leave the complete network on screen before the light recedes. The
+    // camera settles at the collar in time for a continuous replay.
+    const value = motion.matches ? traceTime : ease((traceTime - .025) / .745);
+    const release = motion.matches ? 0 : ease((traceTime - .85) / .15);
+    const opacity = motion.matches ? 1 : ease(traceTime / .11) * (1 - release);
+    const framing = value * (motion.matches ? 1 : 1 - ease((traceTime - .84) / .16));
+    const percent = Math.round(100 * traceTime);
+    let name = landmarks().filter(([at]) => value >= at).at(-1)[1];
+    if (release > 0) name = traceTime === 1 ? "Trace complete" : "Fading out";
     if (landmark.textContent !== name) landmark.textContent = name;
     if (range.valueAsNumber !== percent) range.value = percent;
     range.style.setProperty("--traced", percent + "%");
     range.setAttribute("aria-valuetext", name + ", " + percent + "%");
-    window.dispatchEvent(new CustomEvent("grove:root-trace", { detail: { value: trace, active } }));
+    window.dispatchEvent(new CustomEvent("grove:root-trace", {
+      detail: { value, active, framing, opacity: active ? opacity * (manualTrace ? rootExposure : 1) : 0 }
+    }));
     if (!playFrame) updatePlay();
   }
   function pauseTrace() {
@@ -215,20 +237,23 @@
     manualTrace = true;
     if (playFrame) return pauseTrace();
     if (motion.matches) {
-      const next = landmarks().find(([at]) => at > trace);
+      const next = landmarks().find(([at]) => at > traceTime);
       return setTrace(next ? next[0] : 0);
     }
-    if (trace >= 1) setTrace(0);
-    const initial = trace, started = performance.now();
+    if (traceTime >= 1) setTrace(0);
+    const initial = traceTime, started = performance.now();
     function advanceTrace(now) {
-      setTrace(initial + (now - started) / 9000);
-      if (trace < 1) playFrame = requestAnimationFrame(advanceTrace);
+      setTrace(initial + (now - started) / 10800);
+      if (traceTime < 1) playFrame = requestAnimationFrame(advanceTrace);
       else pauseTrace();
     }
     playFrame = requestAnimationFrame(advanceTrace);
     updatePlay();
   });
-  motion.addEventListener("change", pauseTrace);
+  motion.addEventListener("change", () => {
+    pauseTrace();
+    if (manualTrace) setTrace(traceTime);
+  });
   document.addEventListener("visibilitychange", () => { if (document.hidden) pauseTrace(); });
   document.addEventListener("toggle", event => { if (event.target.matches("dialog[open]")) pauseTrace(); }, true);
   updatePlay();

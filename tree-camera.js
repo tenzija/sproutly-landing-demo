@@ -8,7 +8,7 @@
     { at: 0,   aim: "grove", bearing: -13, tilt: 18, height: 13.6, phone: 10.9, fov: 39, shift: .405, roll: 0, aperture: 0 },
     { at: .12, aim: "grove", bearing: -10, tilt: 18, height: 13.1, phone: 10.6, fov: 40, shift: .40, roll: 0, aperture: 0 },
     { at: .28, aim: "fruit", bearing: 12, tilt: 16, height: 5.35, phone: 4.45, fov: 43, shift: .20, roll: -2, aperture: .22 },
-    { at: .43, aim: "fruit", bearing: 35, tilt: 9, height: 1.32, phone: 1.15, fov: 40, shift: .035, roll: -6, aperture: .86 },
+    { at: .43, aim: "fruit", bearing: 35, tilt: 9, height: 1.10, phone: .99, fov: 40, shift: .035, roll: -6, aperture: .86 },
     { at: .55, aim: "leaf", bearing: 42, tilt: 21, height: 1.08, phone: .87, fov: 46, shift: -.06, roll: -9, aperture: 1 },
     { at: .71, aim: "fork", bearing: 35, tilt: -6, height: 3.3, phone: 2.75, fov: 47, shift: -.30, roll: -3, aperture: .39 },
     { at: .92, aim: "fork", bearing: 25, tilt: 8, height: 4.8, phone: 4.5, fov: 37, shift: -.43, roll: 0, aperture: .22 },
@@ -53,7 +53,7 @@
     ["bearing", "tilt", "height", "phone", "fov", "shift", "roll", "aperture"]
       .map(key => [key, curve(shot => shot[key])])
   );
-  let focus, rootNetwork, surveyFrame;
+  let focus, marks, rootNetwork, surveyFrame;
 
   // Fit the planted roots in the free part of the page at the survey's fixed
   // bearing. A near feeder needs more room on screen than a far one of equal size.
@@ -100,7 +100,7 @@
     if (!focus) {
       const model = window.SproutlyTreeModel.create();
       rootNetwork = model.rootNetwork;
-      const marks = { grove: [0,2.23,0], crossSection: [1.65,-.35,-.23], collar: rootNetwork.paths[0].points[0], ...model.anchors };
+      marks = { grove: [0,2.23,0], crossSection: [1.65,-.35,-.23], collar: rootNetwork.paths[0].points[0], ...model.anchors };
       focus = [0,1,2].map(axis => curve(shot => marks[shot.aim][axis]));
     }
     const p = clamp(Number.isFinite(progress) ? progress : 0, 0, 3);
@@ -130,6 +130,15 @@
     const distance = height / (2 * Math.tan(fov * radians / 2));
     const bearing = get("bearing") * radians, tilt = get("tilt") * radians;
     const horizontal = distance * Math.cos(tilt);
+    let focusDepth = distance;
+    if (p > .43 && p < .55) {
+      // Keep the fruit sharp as the lens starts to slide. Then pull focus
+      // across the shoot to the nearer leaf, measured along the optical axis.
+      const back = [Math.sin(bearing)*Math.cos(tilt), Math.sin(tilt), Math.cos(bearing)*Math.cos(tilt)];
+      const depthOf = point => distance + back.reduce((sum, v, k) => sum + v*(target[k]-point[k]), 0);
+      const pull = ease(clamp((p - .455) / .065, 0, 1));
+      focusDepth = 1 / lerp(1 / Math.max(.14, depthOf(marks.fruit)), 1 / Math.max(.14, depthOf(marks.leaf)), pull);
+    }
     const flight = Math.sin(Math.PI * p) ** 2;
     const survey = ease(clamp((p - .50) / .34, 0, 1)) * (1 - ease(clamp((p - 1.26) / .51, 0, 1)));
     const soil = ease(clamp((p - 1.23) / .63, 0, 1)) * (1 - ease(clamp((p - 2.18) / .51, 0, 1)));
@@ -143,14 +152,14 @@
       target, fov,
       shift: [lerp(get("shift"), 0, portrait),
         lerp(lerp(.015, .39 + .16 * closing - .28 * flight, portrait), lerp(.045, .50, portrait), spread)],
-      roll: get("roll") * radians * lerp(1,.58,portrait), aperture: get("aperture"), focusDepth: distance,
+      roll: get("roll") * radians * lerp(1,.58,portrait), aperture: get("aperture"), focusDepth,
       wind: .27 + .26 * flight, scan: survey, rootLight: .13 + .87 * soil
     };
   }
 
   const studies = [
     { start: .31, end: .475, key: "fruit", name: "Fig fruit" },
-    { start: .48, end: .665, key: "leaf", name: "Leaf venation" },
+    { start: .505, end: .665, key: "leaf", name: "Leaf venation" },
     { start: 1.23, end: 1.445, key: "scar", name: "Branch scar" },
     { start: 1.51, end: 1.805, key: "rootStudy", name: "Buttress root" },
     { start: 2.405, end: 2.525, key: "newGrowth", name: "Fig leaf bud" }

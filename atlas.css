@@ -14,7 +14,9 @@
   font: 400 100%/1.5 Inter, Arial, sans-serif;
   background: var(--night);
   color: var(--ink);
-  scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root.atlas-navigable { scroll-behavior: smooth; }
 }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; }
@@ -33,9 +35,24 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 .forest-air, .tree-poster, #tree-world, #tree-study, .world-shade { position: absolute; inset: 0; width: 100%; height: 100%; }
 .forest-air { background: radial-gradient(ellipse at 74% 31%, #99b59a 0%, #577c68 28%, #294b40 52%, #122e27 84%); }
 .forest-air::before, .forest-air::after { content: ""; position: absolute; inset: 0; }
-.forest-air::before { background: radial-gradient(ellipse at 85% 19%, #ffe6b7b3, #efdbb52b 26%, transparent 53%), linear-gradient(123deg, transparent 48%, #dcdbae11 53%, transparent 57%, #e5e7b915 61%, transparent 69%); opacity: var(--daylight); }
-.forest-air::after { background: radial-gradient(ellipse at 55% 56%, #274337, #112a22 42%, #081812 85%); opacity: var(--near-soil); }
-#valley { position: absolute; inset: -12% -15%; background: url("assets/cloud-valley.webp") center 54% / cover no-repeat; transform-origin: 54% 53%; opacity: .9; will-change: transform, opacity; }
+.forest-air::before { inset: -8% -30%; background: radial-gradient(ellipse 55% 69% at 50% 16%, #f5deabb3, #dbcaa538 42%, transparent 80%); transform: translateX(var(--sky-shift, -16%)); opacity: var(--daylight); }
+.forest-air::after { background: radial-gradient(ellipse 67% 58% at 72% 30%, #84734b45, transparent 80%), linear-gradient(160deg, #293f34, #263b30 30%, #142b23 59%, #081b16 90%); opacity: var(--near-soil); }
+#valley {
+  --plate: url("assets/cloud-valley.webp");
+  position: absolute; inset: -12% -15%; container-type: size;
+  background: radial-gradient(ellipse at 7% 17%, #efcf952b, transparent 55%), linear-gradient(180deg, #dbe3d518, transparent 58%), var(--plate) center 54% / cover no-repeat;
+  transform-origin: 54% 53%; opacity: .9; will-change: transform, opacity;
+}
+/* The nearest ridge runs diagonally across the lower-left corner of the plate.
+   Size the feathered mask to the photograph so its slope survives a portrait crop. */
+#valley::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(156deg, #27422f0a, #0c241e24), var(--plate) center 54% / cover no-repeat;
+  mask-image: linear-gradient(31deg, black 30%, transparent 44%);
+  mask-size: max(100cqw, 240.05cqh) max(41.66cqw, 100cqh);
+  mask-position: center 54%; mask-repeat: no-repeat;
+  transform: translate3d(var(--ridge-x, 0%), var(--ridge-y, 0%), 0);
+}
 #valley::after { content: ""; position: absolute; inset: 0; background: inherit; filter: blur(17px); opacity: var(--lens-blur,0); will-change: opacity; }
 .tree-poster { inset: 50% auto auto 70.25%; width: 100vh; width: 100svh; height: 100vh; height: 100svh; transform: translate(-50%, -50%); background: url("assets/fig-poster.webp") center / contain no-repeat; }
 .tree-ready .tree-poster, .study-ready .tree-poster, .tree-ready #tree-study { visibility: hidden; }
@@ -72,6 +89,7 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 
 .chapter { position: relative; min-height: 175vh; min-height: 175svh; }
 .chapter#record { min-height: 185svh; }
+.chapter#ecosystem { min-height: 215svh; }
 .chapter:last-child { min-height: 100vh; min-height: 100svh; }
 .spread { position: sticky; top: 0; min-height: 100vh; min-height: 100svh; display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; padding: 7rem var(--gutter) 6rem; }
 .spread { opacity: var(--chapter-ink, 1); }
@@ -214,6 +232,7 @@ body:has(dialog[open]) { overflow: hidden; }
   #world .world-shade { opacity: 1; }
   .atlas-stage #world .world-shade { opacity: var(--mobile-ink,1); }
   .chapter { min-height: 132svh; }
+  .chapter#ecosystem { min-height: 165svh; }
   .spread { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 1rem; min-height: 100svh; padding: max(46svh, 13.5rem) var(--gutter) calc(5.2rem + env(safe-area-inset-bottom)); }
   .copy { max-width: 30rem; }
   .copy h1, .copy h2 { font-size: clamp(3.4rem, 13.3vw, 5.3rem); line-height: .99; }

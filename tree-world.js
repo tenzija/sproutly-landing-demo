@@ -127,7 +127,7 @@
       vColor = aColor;
       vMaterial = aMaterial;
       vSurfaceUV = aSurfaceUV;
-      vShadow = (uLightVP * vec4(aPosition, 1.0)).xyz * .5 + .5;
+      vShadow = (uLightVP * vec4(p, 1.0)).xyz * .5 + .5;
       gl_Position = uVP * vec4(p, 1.0);
     }`;
 
@@ -137,8 +137,8 @@
     VARY vec2 vSurfaceUV;
     uniform vec3 uEye, uSun;
     uniform vec4 uRootLamps[4];
-    uniform sampler2D uShadow, uSurface, uPhoto, uLeaf, uShelter, uGroundDetail, uAreoles;
-    uniform float uTexel, uPhotoStep, uRoot, uChapter;
+    uniform sampler2D uShadow, uCrownShadow, uSurface, uPhoto, uLeaf, uShelter, uGroundDetail, uAreoles;
+    uniform float uTexel, uCrownTexel, uPhotoStep, uRoot, uChapter;
     ${fieldSection}
 
     float hash(vec3 p) {
@@ -154,9 +154,19 @@
                  mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x),
                      mix(hash(i+vec3(0,1,1)), hash(i+1.0), f.x), f.y), f.z);
     }
-    float shadowTap(vec2 offset, float depth) {
-      vec2 packedDepth = SAMPLE(uShadow, vShadow.xy + offset * uTexel).rg;
-      return step(depth, dot(packedDepth, vec2(1.0, 1.0 / 255.0)));
+    float sunlight(sampler2D shadowMap, float texel, float depth) {
+      const vec2 unpackDepth = vec2(1.0, 1.0/255.0);
+      float closest = dot(SAMPLE(shadowMap,vShadow.xy).rg,unpackDepth);
+      // The light frustum is 14 units across and 26 units deep. Separation
+      // from the caster widens the penumbra; touching surfaces keep a tight edge.
+      float gap = max(0.0,depth-closest)*26.0;
+      float radius = texel+.0017*min(gap,4.5);
+      vec4 depths = vec4(
+        dot(SAMPLE(shadowMap,vShadow.xy+radius*vec2(-.71,-.54)).rg,unpackDepth),
+        dot(SAMPLE(shadowMap,vShadow.xy+radius*vec2(.82,-.43)).rg,unpackDepth),
+        dot(SAMPLE(shadowMap,vShadow.xy+radius*vec2(.36,.87)).rg,unpackDepth),
+        dot(SAMPLE(shadowMap,vShadow.xy+radius*vec2(-.80,.52)).rg,unpackDepth));
+      return .20*step(depth,closest) + .20*dot(step(vec4(depth),depths),vec4(1.0));
     }
     float blockedSky(vec2 uv, vec2 offset, float depth) {
       vec2 storedDepth = SAMPLE(uShelter, uv + offset).rg;
@@ -227,7 +237,7 @@
         base *= (.43 + .26 * split + .15 * grit + .66 * slate) * vec3(.83,.84,.89);
         base += vec3(.085,.09,.10) * smoothstep(.52,.74,slate) * (.35+.65*max(n.y,0.0));
       } else if (fruit) {
-        float bloom = noise(vWorld * 33.0);
+        float bloom = noise(vWorld * 26.0);
         vec2 skin = vSurfaceUV*vec2(74.0,62.0);
         vec2 cell = floor(skin);
         vec2 scatter = vec2(hash(vec3(cell,4.2)),hash(vec3(cell,6.7)));
@@ -236,8 +246,9 @@
           * smoothstep(.41,.88,hash(vec3(cell,1.4))) * (1.0-smoothstep(.006,.031,uvFootprint.x));
         float furrow = sin(vSurfaceUV.x*43.9823 + 1.1*sin(3.1*vSurfaceUV.y));
         n=normalize(n+tangentU*(.066*furrow));
-        base=mix(base,vec3(.48,.35,.46),.31*bloom);
-        base+=vec3(.32,.245,.143)*freckles;
+        float cuticle = 1.0-smoothstep(.77,.93,vSurfaceUV.y);
+        base = mix(base,base*.79+vec3(.069,.066,.080),bloom*cuticle);
+        base += vec3(.16,.13,.10)*freckles*cuticle;
       } else if (abs(vMaterial - 2.0) < .45 || abs(vMaterial - 3.0) < .45) {
         vec3 weights = n * n;
         float gravel = dot(weights, vec3(SAMPLE(uSurface,vWorld.zy * 1.35).g,
@@ -280,12 +291,13 @@
         if (underside) base = base * vec3(.84,.91,.85) + vec3(.023,.034,.014);
       }
       float facing = dot(n, uSun);
-      float lit = 1.0;
+      float woodSun = 1.0, crownSun = 1.0;
       if (uTexel > 0.0 && all(greaterThan(vShadow, vec3(0.0))) && all(lessThan(vShadow, vec3(1.0)))) {
         float depth = vShadow.z - .00145 - .0016 * (1.0 - abs(facing));
-        lit = .25 * (shadowTap(vec2(-.65, -.9), depth) + shadowTap(vec2(1.0, -.6), depth)
-                   + shadowTap(vec2(.55, 1.1), depth) + shadowTap(vec2(-1.1, .5), depth));
+        woodSun = sunlight(uShadow,uTexel,depth);
+        crownSun = sunlight(uCrownShadow,uCrownTexel,depth-.0008);
       }
+      float lit = woodSun*crownSun;
       float sky = .5 + .5 * n.y;
       float dusk = smoothstep(2.12, 3.0, uChapter);
       vec2 above = vWorld.xz * vec2(1.0,-1.0) / 12.0 + .5;
@@ -294,19 +306,23 @@
         + blockedSky(above, vec2(.054,.026), height)
         + blockedSky(above, vec2(.009,-.044), height)
         + blockedSky(above, vec2(-.067,-.034), height));
-      vec3 ambient = mix(vec3(.33,.42,.40),vec3(.57,.64,.61),sky) * (1.0 - .37 * shelter);
+      vec3 ambient = mix(vec3(.245,.29,.25),vec3(.58,.67,.68),sky) * (1.0 - .46 * shelter);
       float wrap = leaf ? .17 + .83*max(facing,0.0) + .42*max(-facing,0.0) : max(0.0, (facing + .14) / 1.14);
       vec3 sunColor = mix(vec3(1.0, .89, .65), vec3(1.0, .76, .53), dusk);
-      vec3 light = ambient + sunColor * wrap * (.12 + .89 * lit);
+      // Leaf shadows transmit a little yellow-green daylight. Opaque wood
+      // keeps its full shadow, so the attachment to the ground stays legible.
+      vec3 canopyLight = mix(vec3(.13,.20,.072),vec3(1.0),crownSun);
+      vec3 light = ambient + sunColor * wrap * (.035 + woodSun*canopyLight);
       float bounce = max(0.0, dot(n, normalize(vec3(.65, .05, .74))));
-      light += vec3(.24, .24, .18) * bounce;
+      light += vec3(.20,.235,.156) * bounce * (1.0-.38*shelter);
+      light *= mix(vec3(.85,.93,.96),vec3(1.075,1.025,.97),lit);
       float earth = uRoot * (1.0-smoothstep(.12,1.95,vWorld.y));
       float rake = max(0.0,dot(n,normalize(vec3(.70,.22,-.64))));
       light += vec3(.60,.36,.14)*earth*(.17+.95*rake);
       vec3 color = base * light;
       if (abs(vMaterial-2.0)<.4) color *= 1.0-.37*earth;
       if (abs(vMaterial-4.0)<.4) color += vec3(.115,.073,.026)*earth*rake;
-      if (uChapter > 1.47 && uChapter < 2.38 && vWorld.y < 2.0) {
+      if (vWorld.y < 2.0 && uRootLamps[0].w+uRootLamps[1].w+uRootLamps[2].w+uRootLamps[3].w > .001) {
         float glow = 0.0;
         for (int i=0; i<4; i++) {
           vec3 delta = uRootLamps[i].xyz-vWorld;
@@ -333,17 +349,18 @@
         float thin = (1.0-.65*leafFace.g)*max(-facing,0.0);
         float skylight = (1.0-shelter)*(.36+.64*lit);
         float forwardScatter = pow(max(dot(-uSun,eye),0.0),1.8);
-        color += vec3(.26,.31,.096)*thin*(.19+.81*forwardScatter)*skylight;
+        color += vec3(.27,.32,.094)*thin*(.14+1.22*forwardScatter)*skylight;
         color += vec3(.093,.13,.059)*rim*(.17+.83*exposure);
         color += vec3(.015,.022,.010)*top*lit;
       } else if (fruit) {
         // The ripe fruit hangs below the crown. Broad reflected skylight lifts
         // its plum wax bloom, with one warm grazing edge along the skin.
-        vec3 card = normalize(.60*eye+vec3(-.77,.73,.32));
-        float skyCard = smoothstep(-.34,.91,dot(n,card));
-        float bloom = pow(max(dot(n,normalize(eye+card)),0.0),8.0);
-        color += base*vec3(.77,.60,.79)*skyCard;
-        color += vec3(.14,.107,.137)*bloom + vec3(.19,.11,.064)*rim*(.16+.84*lit);
+        float skyCard = smoothstep(-.34,.88,dot(n,normalize(vec3(-.73,.86,.31))));
+        float skin = 1.0-smoothstep(.77,.93,vSurfaceUV.y);
+        float highlight = pow(max(dot(n,normalize(eye+uSun)),0.0),15.0);
+        vec3 skyFill = base*vec3(.43,.38,.47) + vec3(.024,.025,.031);
+        color += skin*(skyFill*(.40+.60*skyCard) + vec3(.085,.078,.075)*highlight*(.28+.72*lit));
+        color += skin*vec3(.082,.066,.057)*rim*(.26+.74*lit);
       } else {
         color += (wood ? vec3(.043,.047,.040) : vec3(.085,.079,.053))*rim*(.25+.75*lit);
       }
@@ -375,6 +392,15 @@
     ATTR vec3 aPosition;
     uniform mat4 uLightVP;
     void main() { gl_Position = uLightVP * vec4(aPosition, 1.0); }`;
+  const crownShadowVertex = `
+    ATTR vec3 aPosition;
+    ATTR vec2 aSurfaceUV;
+    uniform mat4 uLightVP;
+    ${windDeformation}
+    void main() {
+      vec3 n = vec3(0.0,1.0,0.0);
+      gl_Position = uLightVP * vec4(breeze(aPosition,n,aSurfaceUV.y),1.0);
+    }`;
   const shadowFragment = `
     void main() {
       vec2 depth = fract(gl_FragCoord.z * vec2(1.0, 255.0));
@@ -396,23 +422,37 @@
     }`;
   const pollenVertex = `
     ATTR vec3 aPosition, aNormal;
-    uniform mat4 uVP;
+    uniform mat4 uVP, uLightVP;
     uniform float uTime, uDensity;
     VARY float vOpacity, vWarm;
+    VARY vec3 vShadow;
     void main() {
       float seed = aNormal.x;
       vec3 p = aPosition + vec3(sin(uTime * .14 + seed * 14.0) * .55,
         sin(uTime * .21 + seed * 31.0) * .27, cos(uTime * .13 + seed * 22.0) * .31);
       gl_Position = uVP * vec4(p, 1.0);
+      vShadow = (uLightVP*vec4(p,1.0)).xyz*.5+.5;
       gl_PointSize = clamp((1.1 + aNormal.y * 1.9) * 12.0 / max(4.0, gl_Position.w), 1.0, 3.5) * uDensity;
-      vOpacity = (.14 + aNormal.y * .30) * smoothstep(.8, 4.0, gl_Position.w);
+      vOpacity = (.16 + aNormal.y * .29) * smoothstep(.8,4.0,gl_Position.w) * smoothstep(-.1,.65,p.y);
       vWarm = seed;
     }`;
   const pollenFragment = `
     VARY float vOpacity, vWarm;
+    VARY vec3 vShadow;
+    uniform sampler2D uShadow, uCrownShadow;
     void main() {
       float r = length(gl_PointCoord - .5) * 2.0;
-      OUTPUT = vec4(mix(vec3(.68,.88,.71), vec3(.97,.87,.55), vWarm), vOpacity * (1.0 - smoothstep(.2, 1.0, r)));
+      float sun = .55;
+      if (all(greaterThan(vShadow,vec3(0.0))) && all(lessThan(vShadow,vec3(1.0)))) {
+        const vec2 unpackDepth = vec2(1.0,1.0/255.0);
+        float wood = dot(SAMPLE(uShadow,vShadow.xy).rg,unpackDepth);
+        float a = dot(SAMPLE(uCrownShadow,vShadow.xy).rg,unpackDepth);
+        float b = dot(SAMPLE(uCrownShadow,vShadow.xy+vec2(.002,-.003)).rg,unpackDepth);
+        float z = vShadow.z-.001;
+        sun = step(z,wood)*(.6*step(z,a)+.4*step(z,b));
+      }
+      vec3 tint = mix(vec3(.56,.69,.61),vec3(1.0,.86,.54),sun*(.58+.42*vWarm));
+      OUTPUT = vec4(tint,vOpacity*(.11+.89*sun)*(1.0-smoothstep(.12,1.0,r)));
     }`;
   // Each vertex carries the time the survey reaches this point from the
   // collar. Child paths share the arrival time of their parent's fork.
@@ -538,17 +578,17 @@
       OUTPUT=sum/weights;
     }`;
 
-  let gl, webGL2, derivatives, mesh, depth, floor, dust, returns, trail, lens;
+  let gl, webGL2, derivatives, mesh, depth, crownDepth, floor, dust, returns, trail, lens;
   let lensTarget, lensTriangle;
   let model, meshBuffers, indexBuffer, indexType, groundBuffer, dustBuffer, returnsBuffer;
   let trailBuffer, trailCount, majorTrailCount, lampPaths;
   const rootLamps = new Float32Array(16);
   let hasCanvasStencil, packedDepthType;
-  let shadowTexture, shelterTexture, surfaceTexture, photoTexture, leafTexture, groundTexture, areolesTexture;
+  let shadowTexture, crownTarget, shelterTexture, surfaceTexture, photoTexture, leafTexture, groundTexture, areolesTexture;
   let photoStep = 0, generation = 0;
   let shadowSize = 0, dustCount = 0, returnCount = 0, width = 0, height = 0, density = 1;
   let chapter = 0, reduced = motion.matches, request = 0, last = 0, time = 0;
-  let rootTrace = null;
+  let rootTrace = 0, rootOpacity = 0, rootFraming = null;
   let pointerX = 0, pointerY = 0, driftX = 0, driftY = 0;
   let lost = false, ready = false, sized = false, changed = true;
   let arrivalTime, arrivalDone = false;
@@ -878,7 +918,7 @@
     gl.enable(gl.DEPTH_TEST);
   }
 
-  function bakeDepth(viewProjection, size) {
+  function depthTarget(size) {
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -892,25 +932,65 @@
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, size, size);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, z);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
-      gl.viewport(0, 0, size, size);
-      gl.clearColor(1, 0, 0, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.enable(gl.DEPTH_TEST);
-      gl.useProgram(depth.id);
-      gl.uniformMatrix4fv(depth.u.uLightVP, false, viewProjection);
-      attribute(0, meshBuffers.position, 3);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-      gl.drawElements(gl.TRIANGLES, model.indices.length, indexType, 0);
-    } else {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    if (!complete) {
+      gl.deleteFramebuffer(framebuffer);
+      gl.deleteRenderbuffer(z);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255,0,0,255]));
+      return {texture,framebuffer:null,size:1};
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(framebuffer);
-    gl.deleteRenderbuffer(z);
+    return {texture,framebuffer,z,size};
+  }
+  function beginDepth(target) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER,target.framebuffer);
+    gl.viewport(0,0,target.size,target.size);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.clearColor(1,0,0,1);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    attribute(0,meshBuffers.position,3);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);
+  }
+  function bakeDepth(viewProjection, size, omitLeaves=false) {
+    const target = depthTarget(size);
+    if (!target.framebuffer) return target.texture;
+    beginDepth(target);
+    gl.useProgram(depth.id);
+    gl.uniformMatrix4fv(depth.u.uLightVP,false,viewProjection);
+    if (omitLeaves) {
+      const {start,count} = model.ranges.leaves;
+      gl.drawElements(gl.TRIANGLES,start,indexType,0);
+      gl.drawElements(gl.TRIANGLES,model.indices.length-start-count,indexType,(start+count)*model.indices.BYTES_PER_ELEMENT);
+    } else gl.drawElements(gl.TRIANGLES,model.indices.length,indexType,0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.deleteFramebuffer(target.framebuffer);
+    gl.deleteRenderbuffer(target.z);
     gl.clearColor(0, 0, 0, 0);
-    return texture;
+    return target.texture;
+  }
+  function updateCrownShadow(clock, wind, opening, unfurl) {
+    if (!crownTarget.framebuffer) return;
+    const previous = crownTarget.pose;
+    if (previous && Math.abs(clock-previous.clock)<(crownTarget.size<=512 ? .14 : .10)
+      && Math.abs(wind-previous.wind)<.055 && Math.abs(opening-previous.opening)<.05
+      && Math.abs(unfurl-previous.unfurl)<.065) return;
+    beginDepth(crownTarget);
+    gl.useProgram(crownDepth.id);
+    gl.uniformMatrix4fv(crownDepth.u.uLightVP,false,lightVP);
+    gl.uniform1f(crownDepth.u.uTime,clock);
+    gl.uniform1f(crownDepth.u.uWind,wind);
+    gl.uniform1f(crownDepth.u.uOpening,opening);
+    gl.uniform1f(crownDepth.u.uUnfurl,unfurl);
+    attribute(4,meshBuffers.surfaceUV,2);
+    attribute(5,meshBuffers.hinge,4);
+    const {start,count} = model.ranges.leaves;
+    gl.drawElements(gl.TRIANGLES,count,indexType,start*model.indices.BYTES_PER_ELEMENT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.viewport(0,0,canvas.width,canvas.height);
+    gl.clearColor(0,0,0,0);
+    crownTarget.pose={clock,wind,opening,unfurl};
   }
 
   function setup() {
@@ -921,10 +1001,11 @@
     if (!gl || !window.SproutlyTreeCamera || !window.SproutlyTreeModel) throw new Error("Tree rendering unavailable");
     derivatives = webGL2 || Boolean(gl.getExtension("OES_standard_derivatives"));
     hasCanvasStencil = gl.getParameter(gl.STENCIL_BITS)>0;
-    mesh = program(meshVertex, meshFragment, "uVP uLightVP uTime uWind uOpening uUnfurl uEye uSun uShadow uShelter uSurface uPhoto uLeaf uGroundDetail uAreoles uPhotoStep uTexel uRoot uRootLamps[0] uField uChapter");
+    mesh = program(meshVertex, meshFragment, "uVP uLightVP uTime uWind uOpening uUnfurl uEye uSun uShadow uCrownShadow uShelter uSurface uPhoto uLeaf uGroundDetail uAreoles uPhotoStep uTexel uCrownTexel uRoot uRootLamps[0] uField uChapter");
     depth = program(shadowVertex, shadowFragment, "uLightVP");
+    crownDepth = program(crownShadowVertex, shadowFragment, "uLightVP uTime uWind uOpening uUnfurl");
     floor = program(groundVertex, groundFragment, "uVP uVisibility");
-    dust = program(pollenVertex, pollenFragment, "uVP uTime uDensity");
+    dust = program(pollenVertex, pollenFragment, "uVP uLightVP uTime uDensity uShadow uCrownShadow");
     returns = program(returnsVertex, returnsFragment, "uVP uTime uWind uOpening uUnfurl uField uScatter uDensity");
     trail = program(trailVertex,trailFragment,"uVP uViewport uTrace uBuried");
     lensTarget=null;
@@ -948,8 +1029,9 @@
     const grains = [];
     for (let i = 0; i < 140; i++) {
       const seed = (i * .61803399 + .127) % 1;
-      const a = i * 2.3999632, radius = 2.85 + 10 * ((i * .569840296) % 1);
-      grains.push(Math.cos(a) * radius, -1.2 + 12 * ((i * .754877666) % 1), Math.sin(a) * radius, seed, (i * .41421356) % 1, 0);
+      const a = i * 2.3999632, ring = (i * .569840296) % 1, elevation = (i * .754877666) % 1;
+      const near = i%3 === 0, radius = near ? .65+4.9*ring : 2.85+10*ring;
+      grains.push(Math.cos(a)*radius, near ? .25+7.2*elevation : -1.2+12*elevation, Math.sin(a)*radius, seed, (i * .41421356) % 1, 0);
     }
     dustCount = grains.length / 6;
     dustBuffer = buffer(new Float32Array(grains));
@@ -963,7 +1045,8 @@
     leafTexture = loadMaterial(window.SproutlyLeafTile, false);
     groundTexture = loadMaterial(window.SproutlyGroundTile, true);
     shadowSize = Math.min(1536, gl.getParameter(gl.MAX_TEXTURE_SIZE));
-    shadowTexture = bakeDepth(lightVP, shadowSize);
+    crownTarget = depthTarget(Math.min(shadowSize,webGL2 && finePointer.matches ? 1024 : 512));
+    shadowTexture = bakeDepth(lightVP, shadowSize, Boolean(crownTarget.framebuffer));
     shelterTexture = bakeDepth(overheadVP, 256);
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
@@ -1037,7 +1120,7 @@
     driftX += (pointerX - driftX) * ease;
     driftY += (pointerY - driftY) * ease;
     const progress = reduced ? Math.round(chapter) : chapter, aspect = width / height;
-    const pose = window.SproutlyTreeCamera.sample(progress, aspect, rootTrace);
+    const pose = window.SproutlyTreeCamera.sample(progress, aspect, rootFraming);
     if (arrivalTime===undefined) {
       arrivalTime=now;
       if (scrollY>4 || (location.hash && location.hash!=="#grove")) arrivalDone=true;
@@ -1054,17 +1137,16 @@
     ]);
     const crownFlex = reduced ? 0 : smooth(.15,.48,progress)*(1-smooth(.60,.98,progress));
     const unfurl = reduced ? 1 : smooth(2.355,2.505,progress);
-    const traceValue = rootTrace ?? 0;
-    const traceStrength = smooth(1.47,1.66,progress)*(1-smooth(2.25,2.38,progress))*
-      (rootTrace === null ? .57 : 1);
-    lightRootFronts(traceValue,traceStrength);
+    const clock = reduced ? 0 : time, wind = reduced ? 0 : pose.wind;
+    updateCrownShadow(clock,wind,crownFlex,unfurl);
+    lightRootFronts(rootTrace,rootOpacity);
     const distance = Math.hypot(...pose.eye.map((v,i) => v-pose.target[i]));
     const groveLook = reduced ? 0 : 1 - smooth(.35,.98,progress);
     const eye = [pose.eye[0]+driftX*.049*distance*groveLook,pose.eye[1]+driftY*.023*distance*groveLook,pose.eye[2]];
     const vp = multiply(perspective(pose, aspect), view(eye, pose.target, reduced ? 0 : pose.roll || 0));
     const aperture = reduced ? 0 : pose.aperture || 0;
     const useLens = Boolean(lensTarget && aperture>.015);
-    const showBuried = traceStrength>.001 && traceValue>.01 && (useLens || hasCanvasStencil);
+    const showBuried = rootOpacity>.001 && rootTrace>.01 && (useLens || hasCanvasStencil);
     gl.bindFramebuffer(gl.FRAMEBUFFER,useLens ? lensTarget.frame : null);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | (showBuried ? gl.STENCIL_BUFFER_BIT : 0));
@@ -1083,8 +1165,8 @@
     gl.uniformMatrix4fv(mesh.u.uLightVP, false, lightVP);
     gl.uniform3fv(mesh.u.uEye, eye);
     gl.uniform3fv(mesh.u.uSun, keyDirection);
-    gl.uniform1f(mesh.u.uTime, reduced ? 0 : time);
-    gl.uniform1f(mesh.u.uWind, reduced ? 0 : pose.wind);
+    gl.uniform1f(mesh.u.uTime, clock);
+    gl.uniform1f(mesh.u.uWind, wind);
     gl.uniform1f(mesh.u.uOpening, crownFlex);
     gl.uniform1f(mesh.u.uUnfurl, unfurl);
     gl.uniform4fv(mesh.u.uField, section);
@@ -1092,6 +1174,7 @@
     gl.uniform1f(mesh.u.uRoot, pose.rootLight);
     gl.uniform4fv(mesh.u["uRootLamps[0]"],rootLamps);
     gl.uniform1f(mesh.u.uTexel, shadowSize ? 1 / shadowSize : 0);
+    gl.uniform1f(mesh.u.uCrownTexel, 1/crownTarget.size);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, shadowTexture);
     gl.uniform1i(mesh.u.uShadow, 0);
@@ -1114,6 +1197,9 @@
     gl.activeTexture(gl.TEXTURE6);
     gl.bindTexture(gl.TEXTURE_2D,areolesTexture);
     gl.uniform1i(mesh.u.uAreoles,6);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D,crownTarget.texture);
+    gl.uniform1i(mesh.u.uCrownShadow,7);
     gl.activeTexture(gl.TEXTURE0);
     attribute(0, meshBuffers.position, 3); attribute(1, meshBuffers.normal, 3);
     attribute(2, meshBuffers.color, 3); attribute(3, meshBuffers.material, 1, gl.UNSIGNED_BYTE);
@@ -1143,6 +1229,9 @@
     gl.depthMask(false);
     gl.useProgram(dust.id);
     gl.uniformMatrix4fv(dust.u.uVP, false, vp);
+    gl.uniformMatrix4fv(dust.u.uLightVP, false, lightVP);
+    gl.uniform1i(dust.u.uShadow,0);
+    gl.uniform1i(dust.u.uCrownShadow,7);
     gl.uniform1f(dust.u.uTime, reduced ? 0 : time);
     gl.uniform1f(dust.u.uDensity, density);
     attribute(0, dustBuffer, 3, gl.FLOAT, 24, 0); attribute(1, dustBuffer, 3, gl.FLOAT, 24, 12);
@@ -1162,11 +1251,11 @@
       attribute(5,returnsBuffer,4,gl.FLOAT,60,44);
       gl.drawArrays(gl.POINTS, 0, returnCount);
     }
-    if (traceStrength>.001) {
+    if (rootOpacity>.001) {
       gl.useProgram(trail.id);
       gl.uniformMatrix4fv(trail.u.uVP,false,vp);
       gl.uniform2f(trail.u.uViewport,width,height);
-      gl.uniform2f(trail.u.uTrace,traceValue,traceStrength);
+      gl.uniform2f(trail.u.uTrace,rootTrace,rootOpacity);
       attribute(0,trailBuffer,3,gl.FLOAT,36,0); attribute(1,trailBuffer,3,gl.FLOAT,36,12);
       attribute(4,trailBuffer,2,gl.FLOAT,36,24); attribute(3,trailBuffer,1,gl.FLOAT,36,32);
       if (showBuried) {
@@ -1228,9 +1317,13 @@
   });
   window.addEventListener("grove:root-trace", ({detail}) => {
     if (!detail || !Number.isFinite(detail.value)) return;
-    const next = detail.active ? clamp(detail.value,0,1) : null;
-    if (next === rootTrace) return;
+    const next = clamp(detail.value,0,1);
+    const opacity = detail.active ? clamp(detail.opacity ?? 1,0,1) : 0;
+    const framing = detail.active ? clamp(detail.framing ?? next,0,1) : null;
+    if (next === rootTrace && opacity === rootOpacity && framing === rootFraming) return;
     rootTrace = next;
+    rootOpacity = opacity;
+    rootFraming = framing;
     invalidate();
   });
   window.addEventListener("pointermove", event => {

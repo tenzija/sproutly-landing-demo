@@ -13,7 +13,7 @@
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let context, points, trunk, rootPaths, pixels, depth, surfaceKind, preparing;
   let active = false, frame = 0, progress = 0, reduced = motion.matches;
-  let rootTrace = null;
+  let rootTrace = 0, rootOpacity = 0, rootFraming = null;
   let lastAnchor, hadDetail = false;
 
   async function readTile(source) {
@@ -34,6 +34,36 @@
     const x = Math.floor((u - Math.floor(u)) * tile.width);
     const y = Math.floor((v - Math.floor(v)) * tile.height);
     return tile.data[4 * (y * tile.width + x) + channel] / 255;
+  }
+
+  // Project foliage along the daylight direction. The point study is static,
+  // so the shade can be baked into its colours once, even on a phone.
+  function shadeFromLeaves(xyz, rgb, kind, bounds) {
+    const size = 112, canopy = new Float32Array(size * size).fill(-Infinity);
+    const dx = -.72/.84, dz = .47/.84;
+    const u0 = bounds.min[0]-dx*bounds.min[1], u1 = bounds.max[0]-dx*bounds.max[1];
+    const v0 = bounds.min[2]-dz*bounds.max[1], v1 = bounds.max[2]-dz*bounds.min[1];
+    const su = (size-3)/(u1-u0), sv = (size-3)/(v1-v0);
+    function coordinates(i) {
+      const y = xyz[i+1];
+      return [1+(xyz[i]-dx*y-u0)*su, 1+(xyz[i+2]-dz*y-v0)*sv];
+    }
+    for (let j=0; j<kind.length; j++) {
+      if (kind[j] !== 1) continue;
+      const [u,v] = coordinates(3*j);
+      const cell = Math.round(v)*size+Math.round(u);
+      canopy[cell] = Math.max(canopy[cell], xyz[3*j+1]);
+    }
+    for (let j=0; j<kind.length; j++) {
+      const i=3*j, [u,v]=coordinates(i), x=Math.floor(u), z=Math.floor(v);
+      const cell=z*size+x, fx=u-x, fz=v-z, height=xyz[i+1]+.12;
+      const near=(1-fx)*(canopy[cell]>height)+fx*(canopy[cell+1]>height);
+      const far=(1-fx)*(canopy[cell+size]>height)+fx*(canopy[cell+size+1]>height);
+      const shade=near+(far-near)*fz;
+      rgb[i] *= 1-.26*shade;
+      rgb[i+1] *= 1-.20*shade;
+      rgb[i+2] *= 1-.12*shade;
+    }
   }
 
   // Sample each material by surface area so fine roots and twigs survive
@@ -120,15 +150,15 @@
       kind[j] = material;
       radii[j] = spacingScale[face];
     }
+    shadeFromLeaves(xyz, rgb, kind, model.bounds);
     return { xyz, rgb, kind, radii, spacing: Math.sqrt(total / count) };
   }
 
   // The network shares the point study's inverse-depth buffer. Only the
   // larger roots leave a faint trace where they continue behind the soil.
-  function paintRoots(p, project, w, h, ratio, focal) {
-    const amount = smoothstep(1.47,1.66,p) * (1-smoothstep(2.25,2.38,p));
-    if (amount <= 0 || !rootPaths) return;
-    const progress = rootTrace ?? 0;
+  function paintRoots(project, w, h, ratio, focal) {
+    if (rootOpacity <= .001 || !rootPaths) return;
+    const progress = rootTrace;
     const mask = new Map();
     function deposit(x, y, inv, ink, structural) {
       if (ink < .018) return;
@@ -163,7 +193,7 @@
           const d=Math.hypot(sx-t*dx,sy-t*dy)/width;
           if (d >= 1.9) continue;
           const edge=.82*(1-smoothstep(.16,1.03,d))+.18*(1-smoothstep(.4,1.9,d));
-          deposit(x,y,a[2]+(b[2]-a[2])*t,amount*brightness*edge,structural);
+          deposit(x,y,a[2]+(b[2]-a[2])*t,rootOpacity*brightness*edge,structural);
         }
       }
     }
@@ -184,7 +214,7 @@
         tip = next;
       }
       if (fraction < 1 && (structural || fraction > 0)) {
-        stroke(tip,tip,width*(rootTrace === null ? 1.8 : 2.25),rootTrace === null ? .42 : .96,false);
+        stroke(tip,tip,width*2.25,.96,false);
       }
     }
     const data=pixels.data;
@@ -218,7 +248,7 @@
     depth.fill(0);
     const buffer = pixels.data;
     const p = reduced ? Math.round(progress) : progress;
-    const camera = window.SproutlyTreeCamera.sample(p, area.width / area.height, rootTrace);
+    const camera = window.SproutlyTreeCamera.sample(p, area.width / area.height, rootFraming);
     const target = camera.target, eye = camera.eye;
     const dx = eye[0] - target[0], dy = eye[1] - target[1], dz = eye[2] - target[2];
     const distance = Math.hypot(dx, dy, dz);
@@ -287,7 +317,7 @@
       return [(centerX+(cr*right+sr*up)*focal/cameraZ)/w,
         (centerY-(cr*up-sr*right)*focal/cameraZ)/h, cameraZ];
     }
-    paintRoots(p,project,w,h,ratio,focal);
+    paintRoots(project,w,h,ratio,focal);
     context.putImageData(pixels, 0, 0);
     world.classList.add("study-ready");
     const studyMark = reduced ? null : window.SproutlyTreeCamera.detail(p);
@@ -344,9 +374,12 @@
     if ((reduced ? Math.round(progress) : progress) !== previous) request();
   });
   window.addEventListener("grove:root-trace", ({ detail }) => {
-    const value = detail?.active && Number.isFinite(detail.value) ? clamp(detail.value,0,1) : null;
-    if (value === rootTrace) return;
-    rootTrace = value;
+    if (!detail || !Number.isFinite(detail.value)) return;
+    const framing = detail.active ? detail.framing : null;
+    if (detail.value === rootTrace && framing === rootFraming && detail.opacity === rootOpacity) return;
+    rootTrace = detail.value;
+    rootOpacity = detail.opacity;
+    rootFraming = framing;
     request();
   });
   motion.addEventListener("change", () => { reduced = motion.matches; request(); });
