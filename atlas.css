@@ -73,8 +73,18 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 
 .mast { position: fixed; z-index: 5; inset: 0 0 auto; min-height: 5.5rem; padding: 1.25rem var(--gutter); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1.5rem; isolation: isolate; background-color: rgb(18 42 32 / var(--mast-fill, 0)); }
 .mast::before { opacity: calc(1 - var(--mast-fill, 0)); content: ""; position: absolute; inset: 0 0 -2rem; z-index: -1; pointer-events: none; background: linear-gradient(#09170fb3, transparent); }
-.wordmark { width: max-content; display: inline-flex; align-items: flex-start; font-size: 2.18rem; font-weight: 600; line-height: 1; letter-spacing: -.071em; }
-.spark { width: .53em; height: .53em; margin: .02em 0 0 .1em; color: var(--mint); background: linear-gradient(currentColor,currentColor) center/1.5px 100% no-repeat, linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat, linear-gradient(45deg,transparent 46%,currentColor 49% 51%,transparent 54%), linear-gradient(-45deg,transparent 46%,currentColor 49% 51%,transparent 54%); }
+.wordmark { display: inline-flex; width: max-content; font-size: 2.25rem; color: #fff; }
+.brand-lockup { position: relative; display: inline-block; width: max-content; line-height: 1.2; letter-spacing: -.061em; font-weight: 600; }
+.brand-lockup > span { position: relative; top: -.36em; margin-left: .1em; font-size: .775em; color: #b2dfbb; font-weight: 400; }
+.brand-spark {
+  display: inline-block;
+  width: .82em;
+  height: .82em;
+  background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat,
+    linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat,
+    linear-gradient(45deg, transparent calc(50% - .5px), currentColor 50%, transparent calc(50% + .5px)),
+    linear-gradient(-45deg, transparent calc(50% - .5px), currentColor 50%, transparent calc(50% + .5px));
+}
 .desktop-nav, .head-actions, .actions, .dashboard, .primary, .text-link, .round { display: flex; align-items: center; }
 .desktop-nav { gap: clamp(1.2rem, 2.5vw, 2.7rem); }
 .desktop-nav a { position: relative; padding: .5rem 0; font-size: .875rem; font-weight: 500; color: #f0f5e9d9; }
