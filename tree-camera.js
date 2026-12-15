@@ -1,27 +1,27 @@
 (() => {
   "use strict";
 
-  // Each lens is composed for a named place on the same specimen. Height is
+  // Each lens is composed for a named place on the same planting. Height is
   // the vertical field of view in model units at that point. The middle of
   // each leg is available for flight while the ends leave time to read.
   const shots = [
-    { at: 0,   aim: "grove", bearing: -13, tilt: 18, height: 13.6, phone: 10.9, fov: 39, shift: .405, roll: 0, aperture: 0 },
-    { at: .12, aim: "grove", bearing: -10, tilt: 18, height: 13.1, phone: 10.6, fov: 40, shift: .40, roll: 0, aperture: 0 },
+    { at: 0,   aim: "grove", bearing: -9, tilt: 15, height: 12.4, phone: 10.9, fov: 39, shift: .405, roll: 0, aperture: 0 },
+    { at: .12, aim: "grove", bearing: -6, tilt: 17, height: 12.2, phone: 10.6, fov: 40, shift: .40, roll: 0, aperture: 0 },
     { at: .28, aim: "fruit", bearing: 12, tilt: 16, height: 5.35, phone: 4.45, fov: 43, shift: .20, roll: -2, aperture: .22 },
-    { at: .43, aim: "fruit", bearing: 35, tilt: 9, height: 1.10, phone: .99, fov: 40, shift: .035, roll: -6, aperture: .86 },
-    { at: .55, aim: "leaf", bearing: 42, tilt: 21, height: 1.08, phone: .87, fov: 46, shift: -.06, roll: -9, aperture: 1 },
+    { at: .43, aim: "fruit", bearing: 34, tilt: 3, height: 1.84, phone: 1.44, fov: 40, shift: .035, roll: -6, aperture: .86 },
+    { at: .55, aim: "leaf", bearing: 36, tilt: 27, height: 1.30, phone: 1.06, fov: 46, shift: -.06, roll: -9, aperture: 1 },
     { at: .71, aim: "fork", bearing: 35, tilt: -6, height: 3.3, phone: 2.75, fov: 47, shift: -.30, roll: -3, aperture: .39 },
     { at: .92, aim: "fork", bearing: 25, tilt: 8, height: 4.8, phone: 4.5, fov: 37, shift: -.43, roll: 0, aperture: .22 },
     { at: 1.1, aim: "fork", bearing: 29, tilt: 9, height: 4.75, phone: 4.5, fov: 37, shift: -.43, roll: 0, aperture: .22 },
-    { at: 1.33, aim: "scar", bearing: 51, tilt: 4, height: 1.83, phone: 1.55, fov: 42, shift: -.20, roll: 4, aperture: .82 },
+    { at: 1.33, aim: "scar", bearing: 16, tilt: 9.2, height: 1.83, phone: 1.55, fov: 42, shift: -.20, roll: 4, aperture: .82 },
     { at: 1.54, aim: "rootStudy", bearing: 101, tilt: 49, height: 3.6, phone: 2.9, fov: 45, shift: .03, roll: 2, aperture: .52 },
     { at: 1.7, aim: "rootStudy", bearing: 106, tilt: 14, height: 2.9, phone: 2.5, fov: 41, shift: .19, roll: 0, aperture: .38 },
     { at: 1.94, aim: "crossSection", bearing: 106, tilt: 14, height: 6.85, phone: 6.35, fov: 38, shift: .42, roll: 0, aperture: .1 },
-    { at: 2.16, aim: "crossSection", bearing: 106, tilt: 14, height: 6.85, phone: 6.35, fov: 38, shift: .42, roll: 0, aperture: .1 },
-    { at: 2.29, aim: "collar", bearing: 106, tilt: 14, height: 4.6, phone: 3.75, fov: 39, shift: .17, roll: 0, aperture: .18 },
-    { at: 2.435, aim: "newGrowth", bearing: 107, tilt: 12, height: 1.68, phone: 1.36, fov: 40, shift: .04, roll: 0, aperture: .66 },
-    { at: 2.49, aim: "newGrowth", bearing: 112, tilt: 13, height: 1.32, phone: 1.09, fov: 40, shift: .035, roll: 0, aperture: .66 },
-    { at: 2.665, aim: "grove", bearing: 155, tilt: 33, height: 10.9, phone: 8.65, fov: 46, shift: .07, roll: -2, aperture: .1 },
+    { at: 2.27, aim: "crossSection", bearing: 106, tilt: 14, height: 6.85, phone: 6.35, fov: 38, shift: .42, roll: 0, aperture: .1 },
+    { at: 2.37, aim: "collar", bearing: 106, tilt: 14, height: 4.6, phone: 3.75, fov: 39, shift: .17, roll: 0, aperture: .18 },
+    { at: 2.51, aim: "newGrowth", bearing: 107, tilt: 12, height: 1.68, phone: 1.36, fov: 40, shift: .04, roll: 0, aperture: .66 },
+    { at: 2.56, aim: "newGrowth", bearing: 112, tilt: 13, height: 1.32, phone: 1.09, fov: 40, shift: .035, roll: 0, aperture: .66 },
+    { at: 2.73, aim: "grove", bearing: 155, tilt: 33, height: 10.9, phone: 8.65, fov: 46, shift: .07, roll: -2, aperture: .1 },
     { at: 2.84, aim: "grove", bearing: 210, tilt: 36, height: 14.4, phone: 11.0, fov: 40, shift: .32, roll: -1, aperture: 0 },
     { at: 3, aim: "grove", bearing: 221, tilt: 23, height: 14.1, phone: 11.1, fov: 38, shift: .405, roll: 0, aperture: 0 }
   ];
@@ -72,7 +72,7 @@
     const negativeEdge = [-Infinity, -Infinity], positiveEdge = [-Infinity, -Infinity];
     for (const path of rootNetwork.paths) {
       for (const point of path.points) {
-        if (path.kind === "aerial" && point[1] > rootNetwork.bounds.max[1]) continue;
+
         const v = axes.map(axis => dot(point, axis));
         for (let k = 0; k < 3; k++) {
           low[k] = Math.min(low[k], v[k]);
@@ -100,7 +100,7 @@
     if (!focus) {
       const model = window.SproutlyTreeModel.create();
       rootNetwork = model.rootNetwork;
-      marks = { grove: [0,2.23,0], crossSection: [1.65,-.35,-.23], collar: rootNetwork.paths[0].points[0], ...model.anchors };
+      marks = { grove: [0,2.55,0], crossSection: [1.65,-.35,-.23], collar: rootNetwork.paths[0].points[0], ...model.anchors };
       focus = [0,1,2].map(axis => curve(shot => marks[shot.aim][axis]));
     }
     const p = clamp(Number.isFinite(progress) ? progress : 0, 0, 3);
@@ -120,7 +120,7 @@
     const target = focus.map(axis => axis(i, t, step));
     let spread = 0;
     if (Number.isFinite(trace)) {
-      const gate = ease(clamp((p - 1.70) / .23, 0, 1)) * (1 - ease(clamp((p - 2.25) / .11, 0, 1)));
+      const gate = ease(clamp((p - 1.70) / .23, 0, 1)) * (1 - ease(clamp((p - 2.29) / .10, 0, 1)));
       spread = gate * ease(clamp(trace / .84, 0, 1));
       const wide = frameRootSystem(ratio, portrait);
       for (let axis = 0; axis < 3; axis++) target[axis] = lerp(target[axis], wide.target[axis], spread);
@@ -158,11 +158,11 @@
   }
 
   const studies = [
-    { start: .31, end: .475, key: "fruit", name: "Fig fruit" },
-    { start: .505, end: .665, key: "leaf", name: "Leaf venation" },
-    { start: 1.23, end: 1.445, key: "scar", name: "Branch scar" },
-    { start: 1.51, end: 1.805, key: "rootStudy", name: "Buttress root" },
-    { start: 2.405, end: 2.525, key: "newGrowth", name: "Fig leaf bud" }
+    { start: .31, end: .475, key: "fruit", name: "Fruiting pod" },
+    { start: .505, end: .665, key: "leaf", name: "Understory leaf" },
+    { start: 1.23, end: 1.445, key: "scar", name: "Hardwood anchor" },
+    { start: 1.51, end: 1.805, key: "rootStudy", name: "Soil profile" },
+    { start: 2.475, end: 2.645, key: "newGrowth", name: "New canopy growth" }
   ];
   function detail(progress) {
     const study = studies.find(s => progress > s.start && progress < s.end);

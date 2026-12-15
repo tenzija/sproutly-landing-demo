@@ -1,42 +1,38 @@
 # The Living Atlas
 
-A standalone Sproutly landing-page demo built around a single 3D fig. With Node.js installed, start the preview from this repository root.
+A standalone Sproutly landing-page demo about agroforestry in Brazil and Angola. A continuous 3D cutaway shows a hardwood anchor, shorter fruiting trees, broad-leaved crops, ground cover and their shared soil. The planting is an illustration. Species and spacing at a particular site come from its field records.
+
+## Local preview
+
+Run from the repository root with Node.js installed.
 
 ```sh
 npm start
 ```
 
-[Open the local preview](http://127.0.0.1:4175/). The demo also runs by opening `index.html` directly. Its scripts, fonts and material textures are local.
+[Open the local preview](http://127.0.0.1:4175/). The page also works when opened directly from `index.html`. Scripts, fonts, material textures, the poster and the field recording are local.
 
 ## Scroll journey
 
-- **The grove** opens with a brief assembly of the fig from surface points. The specimen marker opens a field note. The lens moves into a cluster of figs, holds focus on the fruit as it starts to slide, then draws the nearer leaf veins into focus.
-- **Tree record** holds on the main fork as a survey line descends the wood. The lens passes a healed branch scar, then pitches over the moss toward an exposed buttress. Labels track the actual surfaces during the close-ups.
-- **Ecosystem** settles beside the cutaway. Light fades in at the collar and runs out along eight buttresses, dividing at each fork. The full network holds in view before the amber light fades back into the soil. The camera returns to the collar on the same bearing. Scroll through the sequence or use **Trace the roots** to play, pause or scrub it. The slider supports arrow keys, Home and End. Reduced motion lets you inspect the fully lit network one stage at a time.
-- **Impact** begins with a climb from the collar to a copper-colored shoot. Three young blades unfold as the lens moves past the bud. Scrolling back folds them into place. The camera pulls out to reveal the full fig against the valley.
+- **The plot** starts with the whole planting, then moves to a pod on a shorter food tree. The focus shifts from the ripening pod to its leaf.
+- **Field record** follows the geotagged hardwood from a branch scar to the forest floor. The record sheet links to the Acre project, where visitors can inspect planting batches and verification documents.
+- **Living soil** follows eight buttresses into the exposed root network. Scrolling brings up the amber pigment gradually, holds it on the visible wood, then releases it. The soil and trunk occlude the far side. Scrolling back reverses the same sequence.
+- **Impact** follows an opening shoot back up to the whole planting and the published portfolio totals. The field guide brings together planting, evidence, technology, participation and organizational resources.
 
-Scroll, touch, keyboard navigation, the chapter dial and chapter links all feed the same reversible camera path. The film, dashboard, evidence and participation links lead to their public destinations. When forest sound is enabled, wind and bird calls soften at the soil line and brighten again in the crown.
+Six short field notes accompany the camera between the chapter openings. Each has a direct link, such as [the food layer](http://127.0.0.1:4175/#food-layer) or [the root network](http://127.0.0.1:4175/#root-network). Short or zoomed viewports can read the notes in ordinary document flow. Reduced motion uses a stationary composition for each stop.
 
-## How the scene works
+## Scene and sound
 
-`tree-model.js` builds and caches a single indexed mesh. The broad, low bough and smaller inner branches carry overlapping sprays of leaves with gaps through to the sky. Each blade has its own stem. Green and ripe figs hang on curved stalks, with overlapping bracts around each fruit eye. A fern grows from moss in a branch fork, and curled leaves collect around the slate. The root network samples the actual wood surface. Every child path shares its first point and arrival time with its parent at the fork. The proportions and fruit palette follow the Canopy dashboard. [Tree-growth artwork](https://github.com/jgharmsma/sproutly-dashboard/blob/79a8b88cdc6cf05039df50b4a4cf1035525518d9/public/images/canopy-tree-growth.webp) · [Inventory fig](https://github.com/jgharmsma/sproutly-dashboard/blob/79a8b88cdc6cf05039df50b4a4cf1035525518d9/prototypes/canopy-demo/assets/fig.png)
+`tree-model.js` builds a shared mesh and picks a lower-detail version for phones. The crop plants have their own stems, fruit and leaf attachment points. `tree-camera.js` uses those points to frame the close-ups. `tree-world.js` adds leaf motion, shadows and depth of field. The phone renderer uses a smaller drawing buffer, shadow maps and lens sampling budget. The 3D renderer pauses in a hidden tab and when the field guide covers the scene.
 
-`tree-camera.js` interpolates lens, bearing, framing and focus between named places on the mesh. Desktop and portrait use the same route. `tree-world.js` renders the model, its surface samples and its annotations through the same camera. A depth-aware lens pass softens surfaces in front of and behind the focus plane on compatible devices. Each blade bends around its own petiole and casts a moving shadow. Pollen catches the light in gaps between the leaves. Moving root tips light the nearby bark and soil. Major roots that pass behind the bank show through as a muted copper line.
+`root-surface.js` maps the branching root paths onto eligible vertices of the visible wood. WebGL and the Canvas fallback use the same field and scroll timing. `assets/agroforest-poster.webp` is a render of the current model for first paint and browsers with scripting disabled. The distant valley image was generated with ImageGen for the original demo. The hardwood surface uses a local tile baked from a CC0 oak bark scan. [Poly Haven, Jolcham Oak Bark 01](https://polyhaven.com/a/jolcham_oak_bark_01)
 
-`tree-fallback.js` samples points directly from the same mesh when WebGL is unavailable. It uses the same camera and root controls and concentrates samples around the close-ups. The still poster is a render of the model for first paint and browsers with scripting disabled. Reduced motion uses a stationary pose for each chapter. The play button steps between root landmarks in that mode. Frame loops pause in hidden tabs.
+Sound is opt-in. The local stereo excerpt loops a real dawn recording near Tauary in Amazonas, Brazil. As the camera approaches the soil, distant calls grow quieter. The recording is distributed under CC0. [Félix Blume, *Dawn in the Amazonian Rainforest*](https://freesound.org/people/felix.blume/sounds/408048/)
 
-## Design references
+## Editorial sources
 
-In the Igloo recording the subject appears before the ground resolves around it. Later, the platform stays centered as the camera pitches overhead and its rings fill the frame. Here a fruit cluster leads the eye to a leaf on the same shoot, and a surface root carries the view from above the soil to its exposed face. [Igloo recording](https://mesh3d.gallery/website/igloo-inc) · [abeto’s production notes](https://www.awwwards.com/igloo-inc-case-study.html)
+- Sproutly describes a geotagged hardwood at the center of a 15–25 m² planting. Its ecosystem guide describes food crops, biodiversity monitoring and water retention. [Technology](https://sproutlyrwa.com/technology) · [Ecosystem](https://sproutlyrwa.com/ecosystem)
+- The totals are a December 2026 snapshot from Sproutly’s transparency page. The site distinguishes documented outcomes, work under way and future plans. The Acre registry record provides a concrete example of planting and issuance records. [Transparency](https://sproutlyrwa.com/transparency) · [Acre project](https://registry.globalcarbonstandard.org/project/AGF-AC-2024)
+- Participation links lead to the official planting, game, partner and cooperative sites. [Planting](https://sproutlyrwa.com/plant-a-tree) · [Sproutly Game](https://games.sproutlyrwa.com/) · [Partners](https://sproutlyrwa.com/partners) · [Climate Cooperative](https://climate-cooperative.com/)
 
-The wordmark, forest greens, mint controls, Inter type and italic serif accents follow the [Canopy dashboard demo](https://github.com/jgharmsma/sproutly-dashboard/tree/79a8b88cdc6cf05039df50b4a4cf1035525518d9/prototypes/canopy-demo). The story and participation links come from [Sproutly](https://sproutlyrwa.com/). Figures shown in Impact are a December 2026 snapshot of the [transparency page](https://sproutlyrwa.com/transparency). The modeled fig is an illustrative specimen.
-
-Poteto’s **Experience First** guided the reading holds between camera moves. **Prove It Works** guided the desktop and portrait checks of focus, the root trace, reverse scrolling and graphics recovery.
-
-<details><summary>Valley image provenance</summary>
-
-The distant horizon in [cloud-valley.webp](assets/cloud-valley.webp) was generated using the built-in ImageGen tool. The three-dimensional fig and all of its close-ups are rendered live.
-
-> Cinematic panoramic background plate for an interactive forest atlas. A distant tropical cloud-forest valley seen from high on a forested hillside just after dawn, several overlapping ridges fading into sage mist, with diagonal honey-colored sunlight brushing through from the high left. Deep blue-green shaded slopes, jade and subdued olive. Low horizon, pale silver-green sky across the upper third; left foreground hillside dark enough to carry white text; the middle and right are open luminous fog for a separately rendered specimen. Restrained photographic fine grain, atmospheric real distance, dark moody editorial nature cinematography. Wide landscape, 2.4:1 composition, naturalistic. No focal tree, no close leaves or trunks, no buildings, people, lettering, watermarks or poster graphic.
-
-</details>
+The forest palette and typography follow the [Canopy dashboard demo](https://github.com/jgharmsma/sproutly-dashboard/tree/79a8b88cdc6cf05039df50b4a4cf1035525518d9/prototypes/canopy-demo). The continuous camera treatment takes inspiration from [Igloo](https://www.igloo.inc/).
