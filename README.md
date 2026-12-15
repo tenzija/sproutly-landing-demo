@@ -1,6 +1,6 @@
 # The Living Atlas
 
-A standalone Sproutly landing-page demo about agroforestry in Brazil and Angola. A continuous 3D cutaway shows a hardwood anchor, shorter fruiting trees, broad-leaved crops, ground cover and their shared soil. The planting is an illustration. Species and spacing at a particular site come from its field records.
+A standalone Sproutly landing-page demo about agroforestry in Brazil and Angola. A continuous 3D cutaway shows a hardwood anchor, shorter fruiting trees, broad-leaved crops, ground cover and their shared soil. A curved strip of open ground separates the hardwood from the fruiting trees and low crops. The planting is an illustration. Species and spacing at a particular site come from its field records.
 
 ## Local preview
 
@@ -19,7 +19,7 @@ npm start
 - **Living soil** follows eight buttresses into the exposed root network. Scrolling brings up the amber pigment gradually, holds it on the visible wood, then releases it. The soil and trunk occlude the far side. Scrolling back reverses the same sequence.
 - **Impact** follows an opening shoot back up to the whole planting and the published portfolio totals. The field guide brings together planting, evidence, technology, participation and organizational resources.
 
-Six short field notes accompany the camera between the chapter openings. Each has a direct link, such as [the food layer](http://127.0.0.1:4175/#food-layer) or [the root network](http://127.0.0.1:4175/#root-network). Short or zoomed viewports can read the notes in ordinary document flow. Reduced motion uses a stationary composition for each stop.
+Six short field notes accompany the camera between the chapter openings. Each has a direct link, such as [the food layer](http://127.0.0.1:4175/#food-layer) or [the root network](http://127.0.0.1:4175/#root-network). Chapter titles rise into view a line at a time. In the field notes, the heading appears word by word before the supporting copy. Reversing the scroll reverses the direction of the reveal. Short or zoomed viewports can read the notes in ordinary document flow. Reduced motion uses a stationary composition for each stop.
 
 ## Scene and sound
 

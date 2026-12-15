@@ -10,6 +10,21 @@
     element.style.setProperty("--stop", (pose % 1) * 100 + "%");
     return { element, pose, start: Number(element.dataset.start), end: Number(element.dataset.end) };
   });
+  // Word-sized masks keep the editorial line breaks free to change on phones.
+  for (const title of document.querySelectorAll(".field-note h3")) {
+    const words = title.textContent.trim().split(/\s+/);
+    const fragment = document.createDocumentFragment();
+    words.forEach((word, index) => {
+      const mask = document.createElement("span"), ink = document.createElement("span");
+      mask.className = "word-mask";
+      mask.style.setProperty("--order", Math.min(index, 5));
+      ink.textContent = word;
+      mask.append(ink);
+      if (index) fragment.append(" ");
+      fragment.append(mask);
+    });
+    title.replaceChildren(fragment);
+  }
   const guide = document.querySelector("#field-guide");
   const instruments = document.querySelector(".instrument");
   let staged = false, inGuide = false, guideCoversScene = false, lastTraceTime = -1, lastReduced = null;
@@ -26,6 +41,7 @@
   let active = -1;
   let pending = 0;
   let position;
+  let velocity = 0;
   let target = 0;
   let lastTime = 0;
   let cameraFrame = 0;
@@ -34,12 +50,26 @@
   function scrub(time) {
     cameraFrame = 0;
     if (document.hidden) { lastTime = 0; return; }
-    const dt = lastTime ? Math.min(80, time - lastTime) : 16;
+    const dt = (lastTime ? Math.min(80, time - lastTime) : 16) / 1000;
     lastTime = time;
     if (position === undefined) target = progressAtScroll();
-    if (position === undefined || motion.matches) position = target;
-    else position += (target - position) * (1 - Math.exp(-dt / 78));
-    if (Math.abs(target - position) < .0004) position = target;
+    if (position === undefined || motion.matches) {
+      position = target;
+      velocity = 0;
+    } else {
+      // An exact critically damped step gives a wheel notch a soft start.
+      // Touch, trackpad and keyboard still use the native scroll position.
+      const rate = 24, offset = position - target;
+      const impulse = velocity + rate * offset;
+      const decay = Math.exp(-rate * dt);
+      position = target + (offset + impulse * dt) * decay;
+      velocity = (velocity - rate * impulse * dt) * decay;
+      if (offset * (position - target) <= 0 ||
+          (Math.abs(target - position) < .0004 && Math.abs(velocity) < .009)) {
+        position = target;
+        velocity = 0;
+      }
+    }
     const still = showChapter(position);
     window.dispatchEvent(new CustomEvent("grove:frame", {
       detail: { chapter: position, reduced: motion.matches, still }
@@ -85,13 +115,17 @@
       const visible = progress >= note.start && progress < note.end;
       if (visible) still = note.pose;
       note.element.classList.toggle("on-screen", visible && !inGuide);
-      note.element.inert = staged && (!visible || inGuide);
+      const inactive = staged && (!visible || inGuide);
+      if (note.element.inert !== inactive) note.element.inert = inactive;
+      setPassage(note.element, visible && !inGuide, progress < note.start);
     }
     chapters.forEach((section, index) => {
       const distance = progress - index;
       const visible = !inGuide && distance >= -.24 && (distance < .22 || index === chapters.length - 1);
-      spreads[index].inert = staged && !visible;
+      const inactive = staged && !visible;
+      if (spreads[index].inert !== inactive) spreads[index].inert = inactive;
       section.classList.toggle("between-scenes", staged && !visible);
+      setPassage(spreads[index], visible, distance < 0);
       ticks[index].style.setProperty("--tick-progress", clamp(progress-index).toFixed(3));
     });
     if (active === current) return still;
@@ -108,6 +142,11 @@
     advance.setAttribute("aria-label", last ? "Explore the field guide" : "Continue to " + names[current + 1]);
     advance.querySelector("use").setAttribute("href", last ? "#icon-compass" : "#icon-mouse");
     return still;
+  }
+
+  function setPassage(element, visible, ahead) {
+    const side = visible ? "here" : ahead ? "ahead" : "past";
+    if (element.dataset.passage !== side) element.dataset.passage = side;
   }
 
   function onScroll() {
@@ -130,14 +169,20 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) measure(); });
   motion.addEventListener("change", onScroll);
   if ("ResizeObserver" in window) new ResizeObserver(measure).observe(document.querySelector("main"));
+  for (const element of [...spreads, ...notes.map(note => note.element)]) setPassage(element, false, true);
   measure();
 
-  if (!location.hash && window.scrollY < 2 && !motion.matches) {
-    function enter() {
-      if (target < .025 && !motion.matches) root.classList.add("grove-arrival");
-    }
-    window.addEventListener("grove:ready",enter,{once:true});
-    window.addEventListener("scroll",()=>root.classList.remove("grove-arrival"),{once:true,passive:true});
+  // Unpinned layouts reveal content as it reaches the reading area. Without
+  // an observer (or with reduced motion), the entire document is readable.
+  if ("IntersectionObserver" in window) {
+    const reader = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting || entry.target.closest(".staged-chapter")) continue;
+        if (!motion.matches) entry.target.classList.add("read-once");
+        reader.unobserve(entry.target);
+      }
+    }, { threshold: .08 });
+    document.querySelectorAll(".copy, .note-copy, .guide-head, .guide-entries article").forEach(el => reader.observe(el));
   }
 
   document.querySelectorAll("[data-open]").forEach(button => {
@@ -199,6 +244,7 @@
   window.addEventListener("grove:anchor", ({ detail }) => {
     pin.hidden = !detail.visible;
     if (detail.visible) {
+      pin.classList.toggle("pin-left", detail.x + 155 > innerWidth);
       pin.style.setProperty("--pin-x", detail.x.toFixed(1) + "px");
       pin.style.setProperty("--pin-y", detail.y.toFixed(1) + "px");
     }

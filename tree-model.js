@@ -119,18 +119,19 @@
 
     // A broad, soft-cornered cut plot, gently rotated like the Canopy diorama.
     // All roots, rocks and plants use the same ground surface as the soil mesh.
+    const plotWidth = 4.68, plotDepth = 3.75;
     const plotTurn = -.47, plotCos = Math.cos(plotTurn), plotSin = Math.sin(plotTurn);
     function perimeter(angle, fraction = 1) {
       const c = Math.cos(angle), s = Math.sin(angle);
       const corner = (Math.abs(c) ** 5.4 + Math.abs(s) ** 5.4) ** (-1/5.4);
       const irregular = 1 + .019*Math.sin(5*angle+.7) + .013*Math.cos(11*angle);
-      const x = 3.58 * c * corner * irregular * fraction;
-      const z = 3.07 * s * corner * irregular * fraction;
+      const x = plotWidth * c * corner * irregular * fraction;
+      const z = plotDepth * s * corner * irregular * fraction;
       return [.13 + x*plotCos-z*plotSin, .16 + x*plotSin+z*plotCos];
     }
     function soilTop(x,z) {
       const mound = .32*Math.exp(-((x+.25)**2*.35 + (z+.12)**2*.52));
-      return .12 + mound - .012*(x*x+z*z) + .045*Math.sin(2.6*x+.7)*Math.cos(2.3*z)
+      return .12 + mound - .007*x*x - .009*z*z + .045*Math.sin(2.6*x+.7)*Math.cos(2.3*z)
         + .027*Math.sin(4*z+.9*x);
     }
     function plotPoint(a, r, lift = 0) {
@@ -141,6 +142,14 @@
       if (depth <= .10) return 1.004;
       if (depth <= .72) return 1.004 - .042*(depth-.10);
       return .978 - .12*(depth-.72);
+    }
+    // The unplanted access strip bends around the hardwood's buttress. A
+    // feathered margin lets litter and moss grow back towards its edges.
+    function laneWeight(x,z) {
+      const center = 1.22 - .13*z - .024*z*z + .19*Math.sin(z*.97);
+      const distance = Math.abs(x-center) + .07*Math.sin(2.4*z+x);
+      const t = clamp((1.03-distance)/.58,0,1);
+      return t*t*(3-2*t);
     }
     function dirt() {
       const around=96, rings=[];
@@ -162,7 +171,9 @@
             : row>=18 ? [0,-1,0] : unit([za-zb,row===8?.014:row>=16?-.03:-.002,xb-xa]);
           const patch=.5+.5*Math.sin(2.8*x+1.2*z)*Math.cos(1.7*z+.6);
           const shade=between(.88,1.11);
-          const topColor=mix([.196,.235,.083],[.372,.426,.131],patch);
+          const canopyFloor=mix([.19,.216,.092],[.34,.367,.144],patch);
+          const litter=mix([.283,.205,.124],[.428,.323,.194],patch);
+          const topColor=mix(canopyFloor,litter,laneWeight(x,z));
           const layer=row===10||row===14 ? [.169,.108,.061]
             : mix([.235,.145,.085],[.345,.226,.132],.5+.5*Math.cos(2.77*row+.47*Math.sin(4*a)));
           ring.push(vertex([x,y,z],normal,scale(onTop?topColor:layer,shade),onTop?MOSS:EARTH));
@@ -409,7 +420,7 @@
     state=0x73aa16d4;
     basalLinks.forEach(({origin,angle,primary},i)=>{
       const local=angle-plotTurn;
-      const a=Math.atan2(Math.sin(local)/3.07,Math.cos(local)/3.58);
+      const a=Math.atan2(Math.sin(local)/plotDepth,Math.cos(local)/plotWidth);
       const hand=i%2 ? 1 : -1;
       const spread=between(.67,1.17), descent=between(.77,1.11), meander=between(-.085,.085);
       const girth=[.95,.58,.81,.65,.99,.54,.74,.63][i];
@@ -421,8 +432,8 @@
       const lines=[origin,add(mix(origin,neck,.54),polar(angle+hand*.7,.16,-.035)),neck,
         lip,side(hand*.014,.17),side(hand*.115,.37),side(hand*.127,.55),
         side(hand*.205,.78),side(hand*.19,.94),side(hand*.245,1.11)];
+      lines[1][1]=soilTop(lines[1][0],lines[1][2])+(i===0?.067:.032);
       if(i===0) {
-        lines[1][1]=soilTop(lines[1][0],lines[1][2])+.067;
         mark("rootStudy",at(lines,.58));
       }
       primary.sections.push(exposedRoot(lines,[.093,.078,.073,.079,.064,.053,.044,.026,.015,.0035].map(r=>r*girth),9,i===0?54:33,i===0));
@@ -929,19 +940,17 @@
     }
     function plantCrops(){
       state=0x372c6ba1;
-      orchardTree(2.16,1.13,1.14,true);
-      orchardTree(-1.45,-1.68,.81,false);
-      banana(-2.55,.67,3.26,1.25);
-      banana(-2.37,1.17,1.64,-.38);
-      banana(1.09,-2.13,1.98,2.52);
-      palm(3.32,-.83,4.43,2.79);
-      foodBed(-.91,2.62,.94,.18);
-      foodBed(-1.56,2.29,1.10,.84);
-      foodBed(-2.25,2.08,.79,-.63);
-      foodBed(2.31,-.93,1.03,.48);
-      mulchBed(-1.30,2.31,1.13,.56);
-      mulchBed(2.28,.85,.74,1.13);
-      mulchBed(-1.58,-1.60,1.26,.61);
+      orchardTree(3.25,1.18,1.14,true);
+      orchardTree(-2.45,-2.06,.83,false);
+      banana(-3.50,.35,2.92,1.25);
+      banana(-3.10,1.21,1.32,-.38);
+      palm(3.65,-2.60,4.43,2.79);
+      foodBed(-1.04,3.11,.98,.18);
+      foodBed(-1.88,2.72,.80,.84);
+      foodBed(-2.51,2.42,.88,-.63);
+      mulchBed(-1.71,2.89,1.10,.51);
+      mulchBed(3.12,1.09,.76,.63);
+      mulchBed(-2.42,-2.12,.91,.55);
     }
     // Four heavy scaffold limbs divide low on the trunk. The outer sprays
     // grow from forks in these limbs, giving the crown an open Y silhouette.
@@ -1255,8 +1264,8 @@
       fallenLeaf(edgeX,edgeZ,leafAngle,.27+.03*spin/sides,.066,
         [.385,.231,.103],(px,pz)=>finishY(px-x,pz-z));
     }
-    const steppingStones=[[1.39,.44,.82,.64,.077,-.43],[1.25,1.30,.97,.49,.083,-.18],
-      [.89,2.16,1.02,.64,.075,-.86]];
+    const steppingStones=[[1.39,.48,.74,.56,.062,-.43],[1.33,1.53,.88,.50,.066,-.18],
+      [.98,2.53,.88,.60,.061,-.69],[.55,3.46,.85,.54,.055,-.49]];
     steppingStones.forEach(([x,z,w,d,h,heading])=>slate(x,z,w,d,h,heading,.025));
     function onPath(x,z,padding=0) {
       return steppingStones.some(([cx,cz,w,d,,angle])=>{
@@ -1287,16 +1296,16 @@
       clast(p,[size*between(.78,1.40),size*between(.63,.97),size],[shade,shade*.91,shade*.77],STONE);
     }
     // Cushions over stones and intermittent moss draping over the cut edge.
-    for(let i=0;i<125;i++) {
-      const a=random()*TAU,r=i<73?between(.938,1.0):between(.38,.93);
+    for(let i=0;i<86;i++) {
+      const a=random()*TAU,r=i<52?between(.938,1.0):between(.38,.93);
       const p=plotPoint(a,r),size=between(.075,.28);
-      if(onPath(p[0],p[2],size*.56))continue;
+      if(laneWeight(p[0],p[2])>.25 || onPath(p[0],p[2],size*.56))continue;
       const moss=between(.22,.38);
       p[1]-=size*.12;
       clast(p,[size,size*between(.27,.42),size*.82],[moss*.85,moss,moss*.36],MOSS);
     }
-    const boulders=[[-1.75,1.45,.43],[-1.32,1.64,.26],[-2.37,-.82,.38],
-      [.84,-1.95,.31],[2.28,-.80,.25],[-.67,2.41,.23]];
+    const boulders=[[-2.24,1.61,.42],[-1.82,1.77,.24],[-3.15,-1.39,.35],
+      [2.52,-2.16,.31]];
     boulders.forEach(([x,z,k])=>{
       const y=soilTop(x,z);
       clast([x,y-.02,z],[k,k*.70,k*.87],[.34,.325,.268],STONE);
@@ -1311,7 +1320,7 @@
       for(let tuft=0;tuft<density;tuft++) {
         const spin=random()*TAU, d=between(.009,.109);
         const x=center[0]+Math.cos(spin)*d,z=center[2]+Math.sin(spin)*d;
-        if(onPath(x,z,.02))continue;
+        if(laneWeight(x,z)>.42 || onPath(x,z,.02))continue;
         const base=[x,soilTop(x,z)+.008,z], l=length*between(.65,1.31);
         const above=add(base,polar(spin,l*.48,l)),w=l*.135;
         const n=unit(polar(spin,.53,1));
@@ -1354,9 +1363,7 @@
       const last=rows[rows.length-1];
       group.push(last[0],tip,last[1],last[1],tip,last[2]);
     }
-    const fernBeds=[[-1.90,2.00,1.33],[-2.45,1.40,.78],[2.65,1.02,1.50],
-      [2.80,.17,.88],[-1.97,-1.58,1.30],[-1.42,-1.96,.83],[2.07,-1.73,1.18],
-      [-.40,-2.45,.93]];
+    const fernBeds=[[-2.48,1.57,.96],[-3.01,1.04,.58],[2.78,-1.85,1.10],[-1.19,-2.75,.86]];
     fernBeds.forEach(([x,z,plantSize])=>{
       const base=[x,soilTop(x,z)+.018,z], angle=random()*TAU;
       for(let f=0;f<8;f++) {
@@ -1377,8 +1384,7 @@
       }
     });
     // Small broadleaf shoots nest between the ferns and larger surface roots.
-    const shoots=[[-1.22,1.23,1.24],[-1.47,.89,.66],[1.15,-1.01,1.38],[1.79,-.82,1.04],
-      [-.58,-1.51,.87],[2.13,.04,.73]];
+    const shoots=[[-2.37,.95,.72],[-1.31,-2.41,.94],[2.97,-1.71,.78]];
     shoots.forEach(([x,z,h])=>{
       const base=[x,soilTop(x,z)+.01,z], spin=random()*TAU;
       const crown=add(base,polar(spin,.09,h)),bend=add(base,polar(spin+.3,.035,h*.55));
@@ -1390,7 +1396,7 @@
     });
     for(let i=0;i<(compactMesh?52:135);i++) {
       const p=plotPoint(random()*TAU,between(.26,.96));
-      if(onPath(p[0],p[2],.05))continue;
+      if(laneWeight(p[0],p[2])>.30 || onPath(p[0],p[2],.05))continue;
       const size=between(.065,.19), spin=random()*TAU, leaves=4+Math.floor(random()*3);
       for(let j=0;j<leaves;j++) {
         const ell=size*between(.7,1.15);
@@ -1585,7 +1591,7 @@
       x/=1.155; z/=1.155;
       const depth=soilTop(x,z)-y;
       const dx=x-.13,dz=z-.16;
-      const theta=Math.atan2((-dx*plotSin+dz*plotCos)/3.07,(dx*plotCos+dz*plotSin)/3.58);
+      const theta=Math.atan2((-dx*plotSin+dz*plotCos)/plotDepth,(dx*plotCos+dz*plotSin)/plotWidth);
       const edge=perimeter(theta,soilLip(Math.max(0,depth)));
       const outside=Math.hypot(dx,dz)-Math.hypot(edge[0]-.13,edge[1]-.16);
       return (1-smooth(.17,.39,-depth))*(1-smooth(.68,.84,depth))*(1-smooth(.025,.10,outside));
