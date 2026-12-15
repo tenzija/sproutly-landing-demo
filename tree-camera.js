@@ -1,29 +1,32 @@
 (() => {
   "use strict";
 
-  // Each lens is composed for a named place on the same planting. Height is
-  // the vertical field of view in model units at that point. The middle of
-  // each leg is available for flight while the ends leave time to read.
+  // Composition at the reading stops and the sight lines that join them.
+  // Height is the vertical span at the subject; phone is a minimum horizontal span.
   const shots = [
-    { at: 0,   aim: "grove", bearing: -9, tilt: 15, height: 12.4, phone: 10.9, fov: 39, shift: .405, roll: 0, aperture: 0 },
-    { at: .12, aim: "grove", bearing: -6, tilt: 17, height: 12.2, phone: 10.6, fov: 40, shift: .40, roll: 0, aperture: 0 },
-    { at: .28, aim: "fruit", bearing: 12, tilt: 16, height: 5.35, phone: 4.45, fov: 43, shift: .20, roll: -2, aperture: .22 },
-    { at: .43, aim: "fruit", bearing: 34, tilt: 3, height: 1.84, phone: 1.44, fov: 40, shift: .035, roll: -6, aperture: .86 },
-    { at: .55, aim: "leaf", bearing: 36, tilt: 27, height: 1.30, phone: 1.06, fov: 46, shift: -.06, roll: -9, aperture: 1 },
-    { at: .71, aim: "fork", bearing: 35, tilt: -6, height: 3.3, phone: 2.75, fov: 47, shift: -.30, roll: -3, aperture: .39 },
-    { at: .92, aim: "fork", bearing: 25, tilt: 8, height: 4.8, phone: 4.5, fov: 37, shift: -.43, roll: 0, aperture: .22 },
-    { at: 1.1, aim: "fork", bearing: 29, tilt: 9, height: 4.75, phone: 4.5, fov: 37, shift: -.43, roll: 0, aperture: .22 },
-    { at: 1.33, aim: "scar", bearing: 16, tilt: 9.2, height: 1.83, phone: 1.55, fov: 42, shift: -.20, roll: 4, aperture: .82 },
-    { at: 1.54, aim: "rootStudy", bearing: 101, tilt: 49, height: 3.6, phone: 2.9, fov: 45, shift: .03, roll: 2, aperture: .52 },
-    { at: 1.7, aim: "rootStudy", bearing: 106, tilt: 14, height: 2.9, phone: 2.5, fov: 41, shift: .19, roll: 0, aperture: .38 },
-    { at: 1.94, aim: "crossSection", bearing: 106, tilt: 14, height: 6.85, phone: 6.35, fov: 38, shift: .42, roll: 0, aperture: .1 },
-    { at: 2.27, aim: "crossSection", bearing: 106, tilt: 14, height: 6.85, phone: 6.35, fov: 38, shift: .42, roll: 0, aperture: .1 },
-    { at: 2.37, aim: "collar", bearing: 106, tilt: 14, height: 4.6, phone: 3.75, fov: 39, shift: .17, roll: 0, aperture: .18 },
-    { at: 2.51, aim: "newGrowth", bearing: 107, tilt: 12, height: 1.68, phone: 1.36, fov: 40, shift: .04, roll: 0, aperture: .66 },
-    { at: 2.56, aim: "newGrowth", bearing: 112, tilt: 13, height: 1.32, phone: 1.09, fov: 40, shift: .035, roll: 0, aperture: .66 },
-    { at: 2.73, aim: "grove", bearing: 155, tilt: 33, height: 10.9, phone: 8.65, fov: 46, shift: .07, roll: -2, aperture: .1 },
-    { at: 2.84, aim: "grove", bearing: 210, tilt: 36, height: 14.4, phone: 11.0, fov: 40, shift: .32, roll: -1, aperture: 0 },
-    { at: 3, aim: "grove", bearing: 221, tilt: 23, height: 14.1, phone: 11.1, fov: 38, shift: .405, roll: 0, aperture: 0 }
+    { at: 0, aim: "grove", bearing: 18, tilt: 25, height: 12.1, phone: 10.9, fov: 40, shift: .405, roll: 0, aperture: 0 },
+    { at: .13, aim: "grove", bearing: 21, tilt: 21, height: 11.7, phone: 10.25, fov: 40, shift: .40, roll: -.3, aperture: .04 },
+    { at: .25, aim: "orchard", bearing: 26, tilt: 15, height: 6.15, phone: 5.2, fov: 41, shift: .28, roll: -.9, aperture: .26 },
+    { at: .39, aim: "fruit", bearing: 32, tilt: 6, height: 2.16, phone: 1.70, fov: 41, shift: .105, roll: -1.4, aperture: .76 },
+    { at: .45, aim: "fruit", bearing: 35, tilt: 5, height: 1.88, phone: 1.50, fov: 41, shift: .09, roll: -1.05, aperture: .86 },
+    { at: .55, aim: "leaf", bearing: 36, tilt: 27, height: 1.39, phone: 1.13, fov: 42, shift: .02, roll: -.55, aperture: .94 },
+    { at: .60, aim: "leaf", bearing: 38, tilt: 26, height: 1.49, phone: 1.21, fov: 42, shift: -.01, roll: -.35, aperture: .82 },
+    { at: .76, aim: "alley", bearing: 33, tilt: 12, height: 3.95, phone: 3.5, fov: 42, shift: -.24, roll: .4, aperture: .32 },
+    { at: .94, aim: "fork", bearing: 27, tilt: 9, height: 5.03, phone: 4.40, fov: 40, shift: -.41, roll: .2, aperture: .18 },
+    { at: 1.10, aim: "fork", bearing: 22, tilt: 9, height: 4.66, phone: 4.10, fov: 40, shift: -.42, roll: 0, aperture: .26 },
+    { at: 1.33, aim: "scar", bearing: 16, tilt: 9.2, height: 2.05, phone: 1.64, fov: 41, shift: -.12, roll: .7, aperture: .75 },
+    { at: 1.39, aim: "scar", bearing: 16.5, tilt: 9.2, height: 2.22, phone: 1.79, fov: 41, shift: -.07, roll: .65, aperture: .65 },
+    { at: 1.52, aim: "bankEntry", bearing: 57, tilt: 19, height: 4.25, phone: 3.85, fov: 42, shift: .13, roll: .5, aperture: .29 },
+    { at: 1.67, aim: "rootStudy", bearing: 101, tilt: 12, height: 3.65, phone: 2.9, fov: 41, shift: .21, roll: 0, aperture: .40 },
+    { at: 1.94, aim: "crossSection", bearing: 106, tilt: 14, height: 7.45, phone: 6.65, fov: 39, shift: .40, roll: 0, aperture: .1 },
+    { at: 2.16, aim: "rootSpread", bearing: 106, tilt: 14, height: 0, phone: 0, fov: 39, shift: .405, roll: 0, aperture: .09 },
+    { at: 2.28, aim: "rootSpread", bearing: 106, tilt: 14, height: 0, phone: 0, fov: 39, shift: .405, roll: 0, aperture: .09 },
+    { at: 2.40, aim: "rise", bearing: 106, tilt: 14, height: 5.75, phone: 4.8, fov: 40, shift: .17, roll: 0, aperture: .28 },
+    { at: 2.495, aim: "newGrowth", bearing: 108, tilt: 13, height: 2.17, phone: 1.70, fov: 41, shift: .10, roll: -.45, aperture: .63 },
+    { at: 2.565, aim: "newGrowth", bearing: 112, tilt: 13, height: 1.68, phone: 1.35, fov: 41, shift: .085, roll: -.7, aperture: .69 },
+    { at: 2.72, aim: "canopyEdge", bearing: 130, tilt: 21, height: 6.8, phone: 5.55, fov: 41, shift: .18, roll: -.9, aperture: .23 },
+    { at: 2.88, aim: "grove", bearing: 156, tilt: 24, height: 13.65, phone: 11, fov: 40, shift: .36, roll: -.45, aperture: 0 },
+    { at: 3, aim: "grove", bearing: 164, tilt: 22, height: 13.85, phone: 11.2, fov: 40, shift: .405, roll: 0, aperture: 0 }
   ];
   const radians = Math.PI / 180;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -50,16 +53,15 @@
   }
 
   const tracks = Object.fromEntries(
-    ["bearing", "tilt", "height", "phone", "fov", "shift", "roll", "aperture"]
+    ["bearing", "tilt", "fov", "shift", "roll", "aperture"]
       .map(key => [key, curve(shot => shot[key])])
   );
-  let focus, marks, rootNetwork, surveyFrame;
+  const lenses = new Map();
 
   // Fit the planted roots in the free part of the page at the survey's fixed
   // bearing. A near feeder needs more room on screen than a far one of equal size.
-  function frameRootSystem(aspect, portrait) {
-    if (surveyFrame?.aspect === aspect) return surveyFrame;
-    const soilShot = shots.find(shot => shot.aim === "crossSection");
+  function frameRootSystem(rootNetwork, aspect, portrait) {
+    const soilShot = shots.find(shot => shot.aim === "rootSpread");
     const yaw = soilShot.bearing * radians, tilt = soilShot.tilt * radians;
     const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
     const up = [-Math.sin(yaw)*Math.sin(tilt), Math.cos(tilt), -Math.cos(yaw)*Math.sin(tilt)];
@@ -72,7 +74,6 @@
     const negativeEdge = [-Infinity, -Infinity], positiveEdge = [-Infinity, -Infinity];
     for (const path of rootNetwork.paths) {
       for (const point of path.points) {
-
         const v = axes.map(axis => dot(point, axis));
         for (let k = 0; k < 3; k++) {
           low[k] = Math.min(low[k], v[k]);
@@ -92,40 +93,66 @@
       const offset = center[k]/slopes[k];
       distance = Math.max(distance, Math.max(negativeEdge[k]+offset, positiveEdge[k]-offset) - center[2]);
     }
-    surveyFrame = { aspect, target, height: 2 * distance * tan };
-    return surveyFrame;
+    return { target, height: 2 * distance * tan };
   }
 
-  function sample(progress, aspect, trace = null) {
-    if (!focus) {
-      const model = window.SproutlyTreeModel.create();
-      rootNetwork = model.rootNetwork;
-      marks = { grove: [0,2.55,0], crossSection: [1.65,-.35,-.23], collar: rootNetwork.paths[0].points[0], ...model.anchors };
-      focus = [0,1,2].map(axis => curve(shot => marks[shot.aim][axis]));
+  function buildLens(ratio, portrait) {
+    const { anchors, rootNetwork, positions } = window.SproutlyTreeModel.create();
+    const blend = (a, b, t) => a.map((v, k) => lerp(v, b[k], t));
+    const wide = frameRootSystem(rootNetwork, ratio, portrait);
+    const grove = [0, 2.45, 0];
+    const collar = rootNetwork.paths[0].points[0];
+    const marks = { ...anchors, grove, rootSpread: wide.target,
+      orchard: blend(grove, anchors.fruit, .73),
+      alley: blend(anchors.leaf, anchors.fork, .50),
+      bankEntry: blend(anchors.scar, anchors.rootStudy, .58),
+      crossSection: blend(collar, anchors.rootStudy, .43),
+      rise: blend(wide.target, anchors.newGrowth, .49),
+      canopyEdge: blend(anchors.newGrowth, grove, .48)
+    };
+    function heightAt(shot) {
+      if (shot.aim === "rootSpread") return wide.height;
+      let span = Math.max(shot.height * lerp(1, 1.68, portrait), shot.phone / ratio);
+      if (shot.aim !== "grove") return span;
+      // Fit actual foliage and soil to the space beside (or above) the copy.
+      // A sparse scan at lens construction is sufficient for this soft margin.
+      const yaw = shot.bearing*radians, pitch = shot.tilt*radians, tan = Math.tan(shot.fov*radians/2);
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const xLimit = tan * ratio * lerp(.55,.91,portrait);
+      const yLimit = tan * lerp(.84,shot.at > 2 ? .34 : .47,portrait);
+      for (let i=0; i<positions.length; i+=39) {
+        const x=positions[i]-grove[0], y=positions[i+1]-grove[1], z=positions[i+2]-grove[2];
+        const lateral=x*cy-z*sy, front=x*sy+z*cy;
+        const vertical=y*cp-front*sp, depth=front*cp+y*sp;
+        const distance=depth+Math.max(Math.abs(lateral)/xLimit,Math.abs(vertical)/yLimit);
+        span=Math.max(span,2*tan*distance);
+      }
+      return span;
     }
+    return {marks, focus: [0,1,2].map(axis => curve(shot => marks[shot.aim][axis])),
+      logHeight: curve(shot => Math.log(heightAt(shot)))};
+  }
+
+  function sample(progress, aspect) {
     const p = clamp(Number.isFinite(progress) ? progress : 0, 0, 3);
     const ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
+    const portrait = ease(clamp((1.28 - ratio) / .34, 0, 1));
+    // The canvas and the background can differ by the width of the scrollbar.
+    if (!lenses.has(ratio)) {
+      if (lenses.size === 2) lenses.delete(lenses.keys().next().value);
+      lenses.set(ratio, buildLens(ratio, portrait));
+    }
+    const { focus, logHeight, marks } = lenses.get(ratio);
     let i = 0;
     while (i < shots.length - 2 && shots[i + 1].at < p) i++;
     const step = shots[i + 1].at - shots[i].at;
     const t = (p - shots[i].at) / step;
     const get = key => tracks[key](i, t, step);
 
-    const portrait = ease(clamp((1.28 - ratio) / .34, 0, 1));
-    // The Impact figures occupy more of a phone screen than the opening copy.
-    // Lift and withdraw along the same arc to leave the entire crown in view.
-    const closing = ease(clamp((p - 2.48) / .52, 0, 1));
-    let height = Math.max(get("height") * lerp(1, 1.68, portrait), get("phone") / ratio)
-      * (1 + .27 * closing * portrait);
+    const closing = ease(clamp((p - 2.64) / .31, 0, 1));
+    // A dolly from 10 m to 5 m should feel like a dolly from 2 m to 1 m.
+    const height = Math.exp(logHeight(i, t, step));
     const target = focus.map(axis => axis(i, t, step));
-    let spread = 0;
-    if (Number.isFinite(trace)) {
-      const gate = ease(clamp((p - 1.70) / .23, 0, 1)) * (1 - ease(clamp((p - 2.29) / .10, 0, 1)));
-      spread = gate * ease(clamp(trace / .84, 0, 1));
-      const wide = frameRootSystem(ratio, portrait);
-      for (let axis = 0; axis < 3; axis++) target[axis] = lerp(target[axis], wide.target[axis], spread);
-      height = lerp(height, wide.height, spread);
-    }
     const fov = get("fov");
     const distance = height / (2 * Math.tan(fov * radians / 2));
     const bearing = get("bearing") * radians, tilt = get("tilt") * radians;
@@ -151,7 +178,7 @@
       ],
       target, fov,
       shift: [lerp(get("shift"), 0, portrait),
-        lerp(lerp(.015, .39 + .16 * closing - .28 * flight, portrait), lerp(.045, .50, portrait), spread)],
+        lerp(.02, .405 + .155 * closing - .23 * flight, portrait)],
       roll: get("roll") * radians * lerp(1,.58,portrait), aperture: get("aperture"), focusDepth,
       wind: .27 + .26 * flight, scan: survey, rootLight: .13 + .87 * soil
     };
