@@ -1,6 +1,6 @@
 # The Living Atlas
 
-A standalone Sproutly landing-page demo about agroforestry in Brazil and Angola. A continuous 3D cutaway shows a hardwood anchor, shorter fruiting trees, broad-leaved crops, ground cover and their shared soil. A curved strip of open ground separates the hardwood from the fruiting trees and low crops. The planting is an illustration. Species and spacing at a particular site come from its field records.
+Sproutly’s replacement homepage introduces agroforestry in Brazil and Angola. A continuous 3D cutaway shows a hardwood anchor, shorter fruiting trees, broad-leaved crops, ground cover and their shared soil. A curved strip of open ground separates the hardwood from the fruiting trees and low crops. The planting is an illustration. Species and spacing at a particular site come from its field records.
 
 ## Local preview
 
@@ -12,12 +12,18 @@ npm start
 
 [Open the local preview](http://127.0.0.1:4175/). The page also works when opened directly from `index.html`. Scripts, fonts, material textures, the poster and the field recording are local.
 
+## Public homepage
+
+The canonical URL is [sproutlyrwa.com](https://sproutlyrwa.com/). At cutover, route the homepage to this project and serve its local scripts, styles and assets. Keep the existing site serving its other paths, including the planting, technology, transparency and contact pages. The homepage includes its own copy of the Sproutly social preview image.
+
+The hero links directly to the cooperative’s planting program. The field guide also links to the NFTree marketplace, the public planting model and the project registry. Visitors can reach these destinations without running JavaScript. [Planting program](https://my.climate-cooperative.com/) · [NFTree marketplace](https://dashboard.sproutlyrwa.com/marketplace)
+
 ## Scroll journey
 
 - **The plot** starts with the whole planting, then moves to a pod on a shorter food tree. The focus shifts from the ripening pod to its leaf.
 - **Field record** follows the geotagged hardwood from a branch scar to the forest floor. The record sheet links to the Acre project, where visitors can inspect planting batches and verification documents.
 - **Living soil** follows eight buttresses into the exposed root network. Scrolling brings up the amber pigment gradually, holds it on the visible wood, then releases it. The soil and trunk occlude the far side. Scrolling back reverses the same sequence.
-- **Impact** follows an opening shoot back up to the whole planting and the published portfolio totals. The field guide brings together planting, evidence, technology, participation and organizational resources.
+- **Impact** follows an opening shoot back up to the whole planting and the published portfolio totals. The Impact section scrolls away as the tree recedes into the mist and the field guide enters below. The guide brings together planting, evidence, technology and ways to participate.
 
 Six short field notes accompany the camera between the chapter openings. Each has a direct link, such as [the food layer](http://127.0.0.1:4175/#food-layer) or [the root network](http://127.0.0.1:4175/#root-network). Chapter titles rise into view a line at a time. In the field notes, the heading appears word by word before the supporting copy. Reversing the scroll reverses the direction of the reveal. Short or zoomed viewports can read the notes in ordinary document flow. Reduced motion uses a stationary composition for each stop.
 

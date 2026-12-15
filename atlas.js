@@ -26,6 +26,9 @@
     title.replaceChildren(fragment);
   }
   const guide = document.querySelector("#field-guide");
+  const impact = chapters[chapters.length - 1];
+  const mast = document.querySelector(".mast");
+  const world = document.querySelector("#world");
   const instruments = document.querySelector(".instrument");
   let staged = false, inGuide = false, guideCoversScene = false, lastTraceTime = -1, lastReduced = null;
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -39,6 +42,7 @@
   const ease = value => { const t = clamp(value); return t*t*(3-2*t); };
   let offsets = [];
   let active = -1;
+  let lastTravel = -1, lastHeight = 0;
   let pending = 0;
   let position;
   let velocity = 0;
@@ -90,7 +94,25 @@
   function paintChapter() {
     pending = 0;
     const guideTop = guide.getBoundingClientRect().top;
-    const readingGuide = guideTop <= window.innerHeight * .52;
+    const height = window.innerHeight;
+    const travel = Math.max(0, Math.min(height, height - guideTop));
+    if (travel !== lastTravel || height !== lastHeight) {
+      lastTravel = travel;
+      lastHeight = height;
+      const passage = travel / height;
+      const controls = 1 - ease(passage / .14);
+      instruments.style.setProperty("--controls-opacity", controls.toFixed(3));
+      instruments.inert = controls === 0;
+      mast.style.setProperty("--mast-fill", ease((passage - .02) / .49).toFixed(3));
+      impact.style.setProperty("--passed", Math.max(0, window.scrollY - offsets[offsets.length - 1]).toFixed(1) + "px");
+      world.style.setProperty("--guide-travel", travel.toFixed(1) + "px");
+      world.style.setProperty("--tree-exit-y", (-travel * .46).toFixed(1) + "px");
+      world.style.setProperty("--scene-opacity", (1 - ease((passage - .79) / .19)).toFixed(3));
+    }
+    // On reaching Impact the final spread can leave in normal page geometry,
+    // at the same speed as the guide as it enters from below.
+    impact.classList.toggle("leaving-plot", window.scrollY >= offsets[offsets.length - 1]);
+    const readingGuide = guideTop <= height * .52;
     const covered = guideTop <= 2;
     if (guideCoversScene !== covered) {
       guideCoversScene = covered;
@@ -99,7 +121,6 @@
     if (inGuide !== readingGuide) {
       inGuide = readingGuide;
       root.classList.toggle("in-guide", inGuide);
-      instruments.inert = inGuide;
       active = -1;
     }
     target = progressAtScroll();
@@ -121,7 +142,9 @@
     }
     chapters.forEach((section, index) => {
       const distance = progress - index;
-      const visible = !inGuide && distance >= -.24 && (distance < .22 || index === chapters.length - 1);
+      const visible = section === impact
+        ? distance >= -.24 && !guideCoversScene
+        : !inGuide && distance >= -.24 && distance < .22;
       const inactive = staged && !visible;
       if (spreads[index].inert !== inactive) spreads[index].inert = inactive;
       section.classList.toggle("between-scenes", staged && !visible);
@@ -157,6 +180,7 @@
     root.classList.toggle("atlas-stage", staged);
     chapters.forEach(section => section.classList.toggle("staged-chapter", staged));
     offsets = chapters.map(section => section.offsetTop);
+    impact.style.setProperty("--mast-height", mast.offsetHeight + "px");
     onScroll();
   }
   window.addEventListener("scroll", onScroll, { passive: true });
@@ -170,6 +194,7 @@
   motion.addEventListener("change", onScroll);
   if ("ResizeObserver" in window) new ResizeObserver(measure).observe(document.querySelector("main"));
   for (const element of [...spreads, ...notes.map(note => note.element)]) setPassage(element, false, true);
+  root.classList.add("guide-scroll");
   measure();
 
   // Unpinned layouts reveal content as it reaches the reading area. Without
@@ -182,7 +207,7 @@
         reader.unobserve(entry.target);
       }
     }, { threshold: .08 });
-    document.querySelectorAll(".copy, .note-copy, .guide-head, .guide-entries article").forEach(el => reader.observe(el));
+    document.querySelectorAll(".copy, .note-copy, .guide-entries article").forEach(el => reader.observe(el));
   }
 
   document.querySelectorAll("[data-open]").forEach(button => {
