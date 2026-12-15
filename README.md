@@ -1,12 +1,12 @@
 # The Living Atlas
 
-A standalone Sproutly landing-page demo built around a single 3D fig. From the dashboard repository root, run:
+A standalone Sproutly landing-page demo built around a single 3D fig. With Node.js installed, start the preview from this repository root.
 
 ```sh
-npm run demo:landing
+npm start
 ```
 
-[Open the local preview](http://127.0.0.1:4175/). The demo also runs by opening `index.html` directly. Its scripts, fonts and material textures are local. The directory can move as a unit into the landing-page repository.
+[Open the local preview](http://127.0.0.1:4175/). The demo also runs by opening `index.html` directly. Its scripts, fonts and material textures are local.
 
 ## Scroll journey
 
@@ -19,7 +19,7 @@ Scroll, touch, keyboard navigation, the chapter dial and chapter links all feed 
 
 ## How the scene works
 
-`tree-model.js` builds and caches a single indexed mesh. The broad, low bough and smaller inner branches carry overlapping sprays of leaves with gaps through to the sky. Each blade has its own stem. Green and ripe figs hang on curved stalks, with overlapping bracts around each fruit eye. A fern grows from moss in a branch fork, and curled leaves collect around the slate. The root network samples the actual wood surface. Every child path shares its first point and arrival time with its parent at the fork. The proportions and fruit palette follow the Canopy dashboard. [Tree-growth artwork](../../public/images/canopy-tree-growth.webp) · [Inventory fig](../canopy-demo/assets/fig.png)
+`tree-model.js` builds and caches a single indexed mesh. The broad, low bough and smaller inner branches carry overlapping sprays of leaves with gaps through to the sky. Each blade has its own stem. Green and ripe figs hang on curved stalks, with overlapping bracts around each fruit eye. A fern grows from moss in a branch fork, and curled leaves collect around the slate. The root network samples the actual wood surface. Every child path shares its first point and arrival time with its parent at the fork. The proportions and fruit palette follow the Canopy dashboard. [Tree-growth artwork](https://github.com/jgharmsma/sproutly-dashboard/blob/79a8b88cdc6cf05039df50b4a4cf1035525518d9/public/images/canopy-tree-growth.webp) · [Inventory fig](https://github.com/jgharmsma/sproutly-dashboard/blob/79a8b88cdc6cf05039df50b4a4cf1035525518d9/prototypes/canopy-demo/assets/fig.png)
 
 `tree-camera.js` interpolates lens, bearing, framing and focus between named places on the mesh. Desktop and portrait use the same route. `tree-world.js` renders the model, its surface samples and its annotations through the same camera. A depth-aware lens pass softens surfaces in front of and behind the focus plane on compatible devices. Each blade bends around its own petiole and casts a moving shadow. Pollen catches the light in gaps between the leaves. Moving root tips light the nearby bark and soil. Major roots that pass behind the bank show through as a muted copper line.
 
@@ -29,7 +29,7 @@ Scroll, touch, keyboard navigation, the chapter dial and chapter links all feed 
 
 In the Igloo recording the subject appears before the ground resolves around it. Later, the platform stays centered as the camera pitches overhead and its rings fill the frame. Here a fruit cluster leads the eye to a leaf on the same shoot, and a surface root carries the view from above the soil to its exposed face. [Igloo recording](https://mesh3d.gallery/website/igloo-inc) · [abeto’s production notes](https://www.awwwards.com/igloo-inc-case-study.html)
 
-The wordmark, forest greens, mint controls, Inter type and italic serif accents follow the [Canopy dashboard demo](../canopy-demo/). The story and participation links come from [Sproutly](https://sproutlyrwa.com/). Figures shown in Impact are a December 2026 snapshot of the [transparency page](https://sproutlyrwa.com/transparency). The modeled fig is an illustrative specimen.
+The wordmark, forest greens, mint controls, Inter type and italic serif accents follow the [Canopy dashboard demo](https://github.com/jgharmsma/sproutly-dashboard/tree/79a8b88cdc6cf05039df50b4a4cf1035525518d9/prototypes/canopy-demo). The story and participation links come from [Sproutly](https://sproutlyrwa.com/). Figures shown in Impact are a December 2026 snapshot of the [transparency page](https://sproutlyrwa.com/transparency). The modeled fig is an illustrative specimen.
 
 Poteto’s **Experience First** guided the reading holds between camera moves. **Prove It Works** guided the desktop and portrait checks of focus, the root trace, reverse scrolling and graphics recovery.
 

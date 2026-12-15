@@ -1,0 +1,8 @@
+{
+  "name": "sproutly-landing-demo",
+  "private": true,
+  "scripts": {
+    "start": "node serve.mjs",
+    "demo:landing": "node serve.mjs"
+  }
+}
