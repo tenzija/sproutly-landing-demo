@@ -7,6 +7,7 @@
 
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
+  const compact = matchMedia("(pointer: coarse)").matches || innerWidth <= 700;
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const smooth = (a, b, value) => {
     const t = clamp((value - a) / (b - a), 0, 1);
@@ -60,11 +61,12 @@
       return v*cs.x + cross(axis,v)*cs.y + axis*dot(axis,v)*(1.0-cs.x);
     }
     vec3 breeze(vec3 p, inout vec3 normal, float blade) {
-      if (p.y < 2.3) return p;
+      bool hinged = dot(aHinge.xyz,aHinge.xyz) > .0001;
+      if (p.y < 2.3 && !hinged) return p;
       float tip = smoothstep(2.3, 7.6, p.y);
       float radius = length(p.xz);
       vec2 draft = vec2(.84,.54);
-      vec3 anchor = aHinge.y > 2.3 ? aHinge.xyz : p;
+      vec3 anchor = hinged ? aHinge.xyz : p;
       float wave = dot(anchor.xz,draft)*.88 + .23*anchor.y - uTime*1.24;
       float gust = .66*sin(wave) + .34*sin(1.57*wave+.36*anchor.z+.82);
       float reach = tip*(.052 + .046*radius);
@@ -73,7 +75,7 @@
       float flex = uOpening * passage * smoothstep(2.85,5.55,p.y) * smoothstep(.75,3.85,radius);
       vec3 branch = vec3(draft.x*gust,-.19*gust,draft.y*gust)*uWind*reach;
       branch += vec3(.12*p.x/max(.01,radius),.29,.12*p.z/max(.01,radius))*flex;
-      if (aHinge.y > 2.3) {
+      if (hinged) {
         vec3 heading = vec3(cos(aHinge.w),0.0,sin(aHinge.w));
         vec3 hinge = vec3(-heading.z,0.0,heading.x);
         float incident = dot(draft,heading.xz);
@@ -81,7 +83,18 @@
         float pitch = uWind*(.33*gust + .10*curl*blade) * (.72+.28*incident) + .19*flex;
         float twist = uWind*(.31*gust-.14*curl)*dot(draft,hinge.xz)*blade;
         vec3 relative = p-anchor;
-        if (aHinge.w > 6.0) {
+        if (aHinge.w < -6.0) {
+          // A gust takes time to travel along the long midrib. The free
+          // margins roll after the rib, strongest near the distal splits.
+          float flank = dot(relative,hinge);
+          float packet = sin(1.65*wave-4.1*blade);
+          float roll = uWind*(.36*packet+.12*sin(3.0*wave-8.4*blade))*blade;
+          vec3 wing = flank*hinge;
+          vec2 cs = vec2(cos(roll),sin(roll));
+          relative += turn(wing,heading,cs)-wing;
+          normal = turn(normal,heading,cs);
+          pitch += uWind*.16*packet*blade;
+        } else if (aHinge.w > 6.0) {
           // The distal tissue opens last. Each folded half rolls around the
           // midrib while the blade settles away from its nursery sheath.
           float furled = 1.0-smoothstep(.20*blade,.80+.20*blade,uUnfurl);
@@ -112,11 +125,12 @@
   const meshVertex = `
     ATTR vec3 aPosition, aNormal, aColor;
     ATTR float aMaterial;
-    ATTR vec2 aSurfaceUV;
+    ATTR vec2 aSurfaceUV, aRootField;
     uniform mat4 uVP, uLightVP;
     VARY vec3 vWorld, vNormal, vColor, vShadow;
     VARY float vMaterial;
-    VARY vec2 vSurfaceUV;
+    VARY vec2 vSurfaceUV, vRootField;
+    VARY float vPlantDetail;
     ${windDeformation}
     void main() {
       float blade = abs(aMaterial-1.0)<.4 ? aSurfaceUV.y : 0.0;
@@ -127,6 +141,8 @@
       vColor = aColor;
       vMaterial = aMaterial;
       vSurfaceUV = aSurfaceUV;
+      vRootField = aRootField;
+      vPlantDetail = aHinge.w < -6.0 ? -1.0 : float(aHinge.w > 30.0);
       vShadow = (uLightVP * vec4(p, 1.0)).xyz * .5 + .5;
       gl_Position = uVP * vec4(p, 1.0);
     }`;
@@ -134,9 +150,10 @@
   const meshFragment = `
     VARY vec3 vWorld, vNormal, vColor, vShadow;
     VARY float vMaterial;
-    VARY vec2 vSurfaceUV;
+    VARY vec2 vSurfaceUV, vRootField;
+    VARY float vPlantDetail;
     uniform vec3 uEye, uSun;
-    uniform vec4 uRootLamps[4];
+    uniform vec2 uTrace;
     uniform sampler2D uShadow, uCrownShadow, uSurface, uPhoto, uLeaf, uShelter, uGroundDetail, uAreoles;
     uniform float uTexel, uCrownTexel, uPhotoStep, uRoot, uChapter;
     ${fieldSection}
@@ -161,12 +178,18 @@
       // from the caster widens the penumbra; touching surfaces keep a tight edge.
       float gap = max(0.0,depth-closest)*26.0;
       float radius = texel+.0017*min(gap,4.5);
+      #ifdef COMPACT_SCREEN
+      float d1 = dot(SAMPLE(shadowMap,vShadow.xy+radius*vec2(-.67,-.59)).rg,unpackDepth);
+      float d2 = dot(SAMPLE(shadowMap,vShadow.xy+radius*vec2(.72,.55)).rg,unpackDepth);
+      return .34*step(depth,closest)+.33*(step(depth,d1)+step(depth,d2));
+      #else
       vec4 depths = vec4(
         dot(SAMPLE(shadowMap,vShadow.xy+radius*vec2(-.71,-.54)).rg,unpackDepth),
         dot(SAMPLE(shadowMap,vShadow.xy+radius*vec2(.82,-.43)).rg,unpackDepth),
         dot(SAMPLE(shadowMap,vShadow.xy+radius*vec2(.36,.87)).rg,unpackDepth),
         dot(SAMPLE(shadowMap,vShadow.xy+radius*vec2(-.80,.52)).rg,unpackDepth));
       return .20*step(depth,closest) + .20*dot(step(vec4(depth),depths),vec4(1.0));
+      #endif
     }
     float blockedSky(vec2 uv, vec2 offset, float depth) {
       vec2 storedDepth = SAMPLE(uShelter, uv + offset).rg;
@@ -237,6 +260,12 @@
         base *= (.43 + .26 * split + .15 * grit + .66 * slate) * vec3(.83,.84,.89);
         base += vec3(.085,.09,.10) * smoothstep(.52,.74,slate) * (.35+.65*max(n.y,0.0));
       } else if (fruit) {
+        if (vPlantDetail>.5) {
+          float ridge = cos(62.83185*vSurfaceUV.x+.38*vSurfaceUV.y);
+          float tint = smoothstep(.22,.44,uChapter+.014*ridge+.025*(.5-vSurfaceUV.y));
+          vec3 green = base*vec3(.42,1.04,.62)+vec3(.0,.075*base.r,.012);
+          base = mix(green,base,tint);
+        }
         float bloom = noise(vWorld * 26.0);
         vec2 skin = vSurfaceUV*vec2(74.0,62.0);
         vec2 cell = floor(skin);
@@ -244,10 +273,11 @@
         vec2 pore = (fract(skin)-.20-.60*scatter)*vec2(.78,1.20);
         float freckles = (1.0-smoothstep(.035,.145,length(pore)))
           * smoothstep(.41,.88,hash(vec3(cell,1.4))) * (1.0-smoothstep(.006,.031,uvFootprint.x));
-        float furrow = sin(vSurfaceUV.x*43.9823 + 1.1*sin(3.1*vSurfaceUV.y));
-        n=normalize(n+tangentU*(.066*furrow));
+        float furrow = sin(vSurfaceUV.x*62.83185 + .38*vSurfaceUV.y);
+        float rind = noise(vWorld*vec3(52.0,69.0,52.0));
+        n=normalize(n+tangentU*(.073*furrow+.11*(rind-.5)));
         float cuticle = 1.0-smoothstep(.77,.93,vSurfaceUV.y);
-        base = mix(base,base*.79+vec3(.069,.066,.080),bloom*cuticle);
+        base *= .81+.30*bloom+.13*(rind-.5);
         base += vec3(.16,.13,.10)*freckles*cuticle;
       } else if (abs(vMaterial - 2.0) < .45 || abs(vMaterial - 3.0) < .45) {
         vec3 weights = n * n;
@@ -288,6 +318,17 @@
         base *= .32 + 1.29 * leafFace.r;
         base += vec3(.19,.16,.062) * leafFace.g + vec3(.185,.149,.067)*vein;
         base += vec3(.084,.091,.040)*areoles.r*fine + vec3(.12,.102,.043)*stipple;
+        if (vPlantDetail<-.5) {
+          float margin=2.0*abs(vSurfaceUV.x-.5);
+          float ribs=70.0*(vSurfaceUV.y-.071*margin);
+          float filterWidth=70.0*(uvFootprint.y+.15*uvFootprint.x);
+          float ridges=.5+.5*cos(6.283185*ribs);
+          float visibility=1.0-smoothstep(.12,.6,filterWidth);
+          float rib=smoothstep(.72,.99,ridges)*visibility*smoothstep(.025,.14,margin);
+          base=mix(base, vColor*(.67+.64*leafFace.r), .70);
+          base+=vec3(.085,.092,.035)*rib;
+          n=normalize(n+tangentV*.11*sin(6.283185*ribs)*visibility*margin);
+        }
         if (underside) base = base * vec3(.84,.91,.85) + vec3(.023,.034,.014);
       }
       float facing = dot(n, uSun);
@@ -302,10 +343,14 @@
       float dusk = smoothstep(2.12, 3.0, uChapter);
       vec2 above = vWorld.xz * vec2(1.0,-1.0) / 12.0 + .5;
       float height = .75 - vWorld.y / 12.0;
+      #ifdef COMPACT_SCREEN
+      float shelter=.5*(blockedSky(above,vec2(-.036,.022),height)+blockedSky(above,vec2(.040,-.030),height));
+      #else
       float shelter = .25 * (blockedSky(above, vec2(-.031,.018), height)
         + blockedSky(above, vec2(.054,.026), height)
         + blockedSky(above, vec2(.009,-.044), height)
         + blockedSky(above, vec2(-.067,-.034), height));
+      #endif
       vec3 ambient = mix(vec3(.245,.29,.25),vec3(.58,.67,.68),sky) * (1.0 - .46 * shelter);
       float wrap = leaf ? .17 + .83*max(facing,0.0) + .42*max(-facing,0.0) : max(0.0, (facing + .14) / 1.14);
       vec3 sunColor = mix(vec3(1.0, .89, .65), vec3(1.0, .76, .53), dusk);
@@ -318,20 +363,21 @@
       light *= mix(vec3(.85,.93,.96),vec3(1.075,1.025,.97),lit);
       float earth = uRoot * (1.0-smoothstep(.12,1.95,vWorld.y));
       float rake = max(0.0,dot(n,normalize(vec3(.70,.22,-.64))));
-      light += vec3(.60,.36,.14)*earth*(.17+.95*rake);
+      light += vec3(.27,.25,.18)*earth*(.17+.78*rake);
       vec3 color = base * light;
       if (abs(vMaterial-2.0)<.4) color *= 1.0-.37*earth;
-      if (abs(vMaterial-4.0)<.4) color += vec3(.115,.073,.026)*earth*rake;
-      if (vWorld.y < 2.0 && uRootLamps[0].w+uRootLamps[1].w+uRootLamps[2].w+uRootLamps[3].w > .001) {
-        float glow = 0.0;
-        for (int i=0; i<4; i++) {
-          vec3 delta = uRootLamps[i].xyz-vWorld;
-          float d2 = dot(delta,delta);
-          float falloff = max(0.0,1.0-5.0*d2)/(1.0+62.0*d2);
-          float grazing = max(0.0,dot(n,delta)*inversesqrt(.003+d2));
-          glow += uRootLamps[i].w*falloff*(.66+.57*grazing);
-        }
-        color += (base+vec3(.12,.073,.025))*vec3(1.0,.61,.20)*min(1.25,glow);
+      if (abs(vMaterial-4.0)<.4) color += vec3(.051,.045,.032)*earth*rake;
+      if (vRootField.y > .001 && uTrace.y > .0001) {
+        float arrival = vRootField.x / vRootField.y;
+        float age = uTrace.x - arrival;
+        float front = smoothstep(-.018,.060,age);
+        float crest = 1.0-smoothstep(.052,.23,age);
+        float afterglow = mix(1.0,smoothstep(0.0,.55+.36*arrival,uTrace.y),smoothstep(.94,1.0,uTrace.x));
+        float energy = uTrace.y*afterglow*front*(.70+.30*crest)*vRootField.y;
+        // The wood itself transmits warm light. Its ridges and pores remain visible.
+        float fibre = clamp(.50+1.25*dot(base,vec3(.37,.53,.10)),.45,1.08);
+        color += vec3(.87,.44,.115)*energy*fibre;
+        color += vec3(.19,.17,.086)*energy*crest;
       }
 
       // Transmitted light at the leaf edge and a warm glint on sun-facing bark.
@@ -354,7 +400,7 @@
         color += vec3(.015,.022,.010)*top*lit;
       } else if (fruit) {
         // The ripe fruit hangs below the crown. Broad reflected skylight lifts
-        // its plum wax bloom, with one warm grazing edge along the skin.
+        // its skin, with a warm grazing edge along the ribs.
         float skyCard = smoothstep(-.34,.88,dot(n,normalize(vec3(-.73,.86,.31))));
         float skin = 1.0-smoothstep(.77,.93,vSurfaceUV.y);
         float highlight = pow(max(dot(n,normalize(eye+uSun)),0.0),15.0);
@@ -454,49 +500,6 @@
       vec3 tint = mix(vec3(.56,.69,.61),vec3(1.0,.86,.54),sun*(.58+.42*vWarm));
       OUTPUT = vec4(tint,vOpacity*(.11+.89*sun)*(1.0-smoothstep(.12,1.0,r)));
     }`;
-  // Each vertex carries the time the survey reaches this point from the
-  // collar. Child paths share the arrival time of their parent's fork.
-  const trailVertex = `
-    ATTR vec3 aPosition, aNormal;
-    ATTR float aMaterial;
-    ATTR vec2 aSurfaceUV;
-    uniform mat4 uVP;
-    uniform vec2 uViewport;
-    uniform float uBuried;
-    VARY vec3 vTrail;
-    void main() {
-      vec4 q = uVP * vec4(aPosition,1.0);
-      vec4 dq = uVP * vec4(aNormal,0.0);
-      vec2 tangent = (dq.xy*q.w-q.xy*dq.w)*uViewport;
-      vec2 side = vec2(-tangent.y,tangent.x)/max(.00001,length(tangent));
-      float width = (8.6-1.77*min(3.0,aMaterial))*mix(1.0,.41,uBuried);
-      q.xy += side*(width*aSurfaceUV.x/uViewport)*q.w;
-      q.z -= .000018*q.w;
-      gl_Position = q;
-      vTrail = vec3(aSurfaceUV,aMaterial);
-    }`;
-  const trailFragment = `
-    VARY vec3 vTrail;
-    uniform vec2 uTrace;
-    uniform float uBuried;
-    void main() {
-      float age = uTrace.x-vTrail.y;
-      if (age < -.0035) discard;
-      float arrived = smoothstep(-.0035,.0035,age);
-      float front = 1.0-smoothstep(.0,.083,age);
-      float edge = abs(vTrail.x);
-      float core = 1.0-smoothstep(.055,.38,edge);
-      float halo = exp(-4.8*edge*edge);
-      float strength = arrived*uTrace.y*(1.0-.092*min(3.0,vTrail.z));
-      if (uBuried > .5) {
-        OUTPUT = vec4(.82,.47,.19,strength*(.23*core+.08*halo));
-      } else {
-        vec3 copper = mix(vec3(.80,.47,.16),vec3(1.0,.77,.40),core);
-        vec3 color = mix(copper,vec3(1.0,.95,.70),front*(.48+.52*core));
-        float ink = (.65+.22*front)*core+(.15+.32*front)*halo;
-        OUTPUT = vec4(color,strength*ink);
-      }
-    }`;
   const returnsVertex = `
     ATTR vec3 aPosition, aNormal, aColor;
     ATTR vec2 aSurfaceUV;
@@ -560,7 +563,13 @@
       vec4 center = SAMPLE(uImage,vUV);
       float z = distanceAt(vUV);
       float coc = clamp(abs(z-uFocus)/max(z,.14)*2.6,0.0,1.0)*uAperture;
-      float radius = coc*8.0;
+      #ifdef COMPACT_SCREEN
+        const int taps = 6;
+        float radius = coc*7.0;
+      #else
+        const int taps = 12;
+        float radius = coc*11.0;
+      #endif
       if (radius < .45 || (center.a < .001 && z>100.0)) {
         OUTPUT = center; return;
       }
@@ -568,8 +577,8 @@
       float weights=1.0;
       vec2 uvOffset=vec2(1.0,0.0);
       // A fixed spiral gives stationary highlights while the visitor scrubs.
-      for(int i=0;i<12;i++) {
-        vec2 uv = vUV + uPixel*uvOffset*sqrt((float(i)+.5)/12.0)*radius;
+      for(int i=0;i<taps;i++) {
+        vec2 uv = vUV + uPixel*uvOffset*sqrt((float(i)+.5)/float(taps))*radius;
         float neighbor = distanceAt(uv);
         float weight = 1.0-smoothstep(.025,.22,(z-neighbor)/max(z,.14));
         sum += SAMPLE(uImage,uv)*weight; weights+=weight;
@@ -578,18 +587,16 @@
       OUTPUT=sum/weights;
     }`;
 
-  let gl, webGL2, derivatives, mesh, depth, crownDepth, floor, dust, returns, trail, lens;
+  let gl, webGL2, derivatives, mesh, depth, crownDepth, floor, dust, returns, lens;
   let lensTarget, lensTriangle;
   let model, meshBuffers, indexBuffer, indexType, groundBuffer, dustBuffer, returnsBuffer;
-  let trailBuffer, trailCount, majorTrailCount, lampPaths;
-  const rootLamps = new Float32Array(16);
-  let hasCanvasStencil, packedDepthType;
   let shadowTexture, crownTarget, shelterTexture, surfaceTexture, photoTexture, leafTexture, groundTexture, areolesTexture;
   let photoStep = 0, generation = 0;
   let shadowSize = 0, dustCount = 0, returnCount = 0, width = 0, height = 0, density = 1;
-  let chapter = 0, reduced = motion.matches, request = 0, last = 0, time = 0;
+  let chapter = 0, still = 0, reduced = motion.matches, request = 0, last = 0, time = 0;
   let rootTrace = 0, rootOpacity = 0, rootFraming = null;
   let pointerX = 0, pointerY = 0, driftX = 0, driftY = 0;
+  let guideCovered = false;
   let lost = false, ready = false, sized = false, changed = true;
   let arrivalTime, arrivalDone = false;
   let anchorX = -100, anchorY = -100, anchorVisible = false;
@@ -600,7 +607,7 @@
     const modern = webGL2 ? "#version 300 es\n" : "";
     const precision = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT).precision ? "highp" : "mediump";
     const extension = !vertex && !webGL2 && derivatives ? "#extension GL_OES_standard_derivatives : enable\n" : "";
-    const definitions = (!vertex && derivatives ? "#define SURFACE_DERIVATIVES\n" : "") +
+    const definitions = (compact ? "#define COMPACT_SCREEN\n" : "") + (!vertex && derivatives ? "#define SURFACE_DERIVATIVES\n" : "") +
       (vertex ? "#define ATTR " + (webGL2 ? "in" : "attribute") + "\n" : "") +
       "#define VARY " + (webGL2 ? vertex ? "out" : "in" : "varying") + "\n" +
       (vertex ? "" : (webGL2 ? "out vec4 fragColor;\n#define OUTPUT fragColor\n#define SAMPLE texture\n"
@@ -616,7 +623,7 @@
     const vs = compile(vertex, gl.VERTEX_SHADER), fs = compile(fragment, gl.FRAGMENT_SHADER);
     gl.attachShader(id, vs);
     gl.attachShader(id, fs);
-    ["aPosition", "aNormal", "aColor", "aMaterial", "aSurfaceUV", "aHinge"].forEach((name, i) => gl.bindAttribLocation(id, i, name));
+    ["aPosition", "aNormal", "aColor", "aMaterial", "aSurfaceUV", "aHinge", "aRootField"].forEach((name, i) => gl.bindAttribLocation(id, i, name));
     gl.linkProgram(id);
     gl.deleteShader(vs);
     gl.deleteShader(fs);
@@ -629,10 +636,10 @@
     gl.bufferData(target, data, gl.STATIC_DRAW);
     return id;
   }
-  function attribute(index, id, size, type = gl.FLOAT, stride = 0, offset = 0) {
+  function attribute(index, id, size, type = gl.FLOAT, stride = 0, offset = 0, normalized = false) {
     gl.bindBuffer(gl.ARRAY_BUFFER, id);
     gl.enableVertexAttribArray(index);
-    gl.vertexAttribPointer(index, size, type, false, stride, offset);
+    gl.vertexAttribPointer(index, size, type, normalized, stride, offset);
   }
 
   // A small seamless material map. The red channel carries fibrous bark,
@@ -756,74 +763,19 @@
 
   function petioleFrames() {
     const hinges = new Float32Array(4*model.materials.length);
-    for (const {first,count,base,axis,flush} of model.leafFrames) {
+    for (const {first,count,base,axis,flush,banana} of model.leafFrames) {
       // Two full turns distinguish the emerging shoot while preserving its angle.
-      const direction = Math.atan2(axis[2],axis[0]) + (flush ? 4*Math.PI : 0);
+      const direction = Math.atan2(axis[2],axis[0]) + (flush ? 4*Math.PI : banana ? -4*Math.PI : 0);
       for (let i=first; i<first+count; i++) {
         const j=4*i;
         hinges[j]=base[0]; hinges[j+1]=base[1]; hinges[j+2]=base[2]; hinges[j+3]=direction;
       }
     }
+    // Fruit skin has no leaf hinge. Its spare angle channel identifies the
+    // single pod that ripens as the camera enters the food layer.
+    const [first, end] = model.focalPodRange;
+    for (let i=first; i<end; i++) hinges[4*i+3]=32;
     return hinges;
-  }
-
-  function makeTrails(paths) {
-    // Degenerate triangles separate the ribbons in one draw. The major
-    // paths occupy the prefix used for the dim impression through the soil.
-    const ordered = paths.slice().sort((a,b) => a.depth-b.depth);
-    trailCount = ordered.reduce((sum,path) => sum+2*path.points.length+2, -2);
-    const vertices = new Float32Array(9*trailCount);
-    let cursor = 0;
-    lampPaths = [];
-    majorTrailCount = 0;
-    for (const path of ordered) {
-      const {points,start,end,depth} = path;
-      const last = points.length-1;
-      if (depth<3) {
-        const tip = points[last];
-        const sector = (Math.floor(Math.atan2(tip[2],tip[0])/(.5*Math.PI)+4))%4;
-        lampPaths.push({path,sector});
-      }
-      const bridge = cursor;
-      if (bridge) {
-        vertices.copyWithin(cursor,cursor-9,cursor);
-        cursor+=18;
-      }
-      for (let i=0; i<=last; i++) {
-        const before = points[Math.max(0,i-1)], after = points[Math.min(last,i+1)];
-        const arrival = start+(end-start)*i/last;
-        for (let side=-1; side<=1; side+=2) {
-          for (let k=0;k<3;k++) vertices[cursor++]=points[i][k];
-          for (let k=0;k<3;k++) vertices[cursor++]=after[k]-before[k];
-          vertices[cursor++]=side;
-          vertices[cursor++]=arrival;
-          vertices[cursor++]=depth;
-        }
-      }
-      if (bridge) vertices.copyWithin(bridge+9,bridge+18,bridge+27);
-      if (depth<=1) majorTrailCount=cursor/9;
-    }
-    return buffer(vertices);
-  }
-
-  function lightRootFronts(progress, strength) {
-    rootLamps.fill(0);
-    if (strength<=.001) return;
-    // One advancing front per quadrant spills onto the surrounding bark
-    // and soil. Every fine root still gets its own moving crest in the strip.
-    for (const {path,sector} of lampPaths) {
-      if (progress<path.start || progress>path.end+.065) continue;
-      const weight = strength/(1+.42*path.depth)
-        * (path.start===0 ? 1 : smooth(path.start,path.start+.024,progress))
-        * (1-smooth(path.end,path.end+.065,progress));
-      const offset=sector*4;
-      if (weight<=rootLamps[offset+3]) continue;
-      const last=path.points.length-1;
-      const location=last*clamp((progress-path.start)/(path.end-path.start),0,1);
-      const i=Math.min(last-1,Math.floor(location)), t=location-i;
-      for(let k=0;k<3;k++) rootLamps[offset+k]=path.points[i][k]*(1-t)+path.points[i+1][k]*t;
-      rootLamps[offset+3]=weight;
-    }
   }
 
   function surveyReturns(hinges) {
@@ -836,8 +788,9 @@
     }
     // Area sampling gives broad leaf faces the same coverage as a finely
     // divided root. Each sample remembers pigment, normal and blade position.
-    for (const [part,count] of [["wood",9800],["roots",5600],["leaves",25400],
+    for (const [part,budget] of [["wood",9800],["roots",5600],["leaves",25400],
       ["soil",3200],["moss",6100],["stone",2100],["fruit",750]]) {
+      const count = compact ? Math.round(budget*.44) : budget;
       const range = model.ranges[part];
       const areas = new Float64Array(range.count/3);
       let total=0;
@@ -885,11 +838,11 @@
     gl.bindTexture(gl.TEXTURE_2D,image);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     gl.bindTexture(gl.TEXTURE_2D,z);
-    gl.texImage2D(gl.TEXTURE_2D,0,webGL2?gl.DEPTH24_STENCIL8:gl.DEPTH_STENCIL,w,h,0,
-      gl.DEPTH_STENCIL,packedDepthType,null);
+    gl.texImage2D(gl.TEXTURE_2D,0,webGL2?gl.DEPTH_COMPONENT16:gl.DEPTH_COMPONENT,w,h,0,
+      gl.DEPTH_COMPONENT,gl.UNSIGNED_SHORT,null);
     gl.bindFramebuffer(gl.FRAMEBUFFER,frame);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,image,0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_STENCIL_ATTACHMENT,gl.TEXTURE_2D,z,0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,z,0);
     const complete=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     if (!complete) {
@@ -994,23 +947,20 @@
   }
 
   function setup() {
-    const options = { alpha: true, depth: true, antialias: true, stencil: true, powerPreference: "default" };
+    const options = { alpha: true, depth: true, antialias: !compact, stencil: false, powerPreference: "default" };
     gl = canvas.getContext("webgl2", options);
     webGL2 = Boolean(gl);
     if (!gl) gl = canvas.getContext("webgl", options);
     if (!gl || !window.SproutlyTreeCamera || !window.SproutlyTreeModel) throw new Error("Tree rendering unavailable");
     derivatives = webGL2 || Boolean(gl.getExtension("OES_standard_derivatives"));
-    hasCanvasStencil = gl.getParameter(gl.STENCIL_BITS)>0;
-    mesh = program(meshVertex, meshFragment, "uVP uLightVP uTime uWind uOpening uUnfurl uEye uSun uShadow uCrownShadow uShelter uSurface uPhoto uLeaf uGroundDetail uAreoles uPhotoStep uTexel uCrownTexel uRoot uRootLamps[0] uField uChapter");
+    mesh = program(meshVertex, meshFragment, "uVP uLightVP uTime uWind uOpening uUnfurl uEye uSun uShadow uCrownShadow uShelter uSurface uPhoto uLeaf uGroundDetail uAreoles uPhotoStep uTexel uCrownTexel uRoot uTrace uField uChapter");
     depth = program(shadowVertex, shadowFragment, "uLightVP");
     crownDepth = program(crownShadowVertex, shadowFragment, "uLightVP uTime uWind uOpening uUnfurl");
     floor = program(groundVertex, groundFragment, "uVP uVisibility");
     dust = program(pollenVertex, pollenFragment, "uVP uLightVP uTime uDensity uShadow uCrownShadow");
     returns = program(returnsVertex, returnsFragment, "uVP uTime uWind uOpening uUnfurl uField uScatter uDensity");
-    trail = program(trailVertex,trailFragment,"uVP uViewport uTrace uBuried");
     lensTarget=null;
     const depthTexture = webGL2 || gl.getExtension("WEBGL_depth_texture");
-    packedDepthType = webGL2 ? gl.UNSIGNED_INT_24_8 : depthTexture?.UNSIGNED_INT_24_8_WEBGL;
     lens = depthTexture ? program(lensVertex,lensFragment,"uImage uDepth uPixel uFocus uAperture") : null;
     if (lens) lensTriangle=buffer(new Float32Array([-1,-1,3,-1,-1,3]));
     model = window.SproutlyTreeModel.create();
@@ -1022,7 +972,7 @@
     meshBuffers = {
       position: buffer(model.positions), normal: buffer(model.normals),
       color: buffer(model.colors), material: buffer(model.materials), surfaceUV: buffer(model.surfaceUVs),
-      hinge: buffer(hinges)
+      hinge: buffer(hinges), rootField: buffer(window.SproutlyRootSurface.forModel(model))
     };
     indexBuffer = buffer(model.indices, gl.ELEMENT_ARRAY_BUFFER);
     groundBuffer = buffer(new Float32Array([-6,-1.88,-6, 6,-1.88,-6, -6,-1.88,6, 6,-1.88,6]));
@@ -1036,7 +986,6 @@
     dustCount = grains.length / 6;
     dustBuffer = buffer(new Float32Array(grains));
     returnsBuffer = surveyReturns(hinges);
-    trailBuffer = makeTrails(model.rootNetwork.paths);
     surfaceTexture = makeSurfaceTexture();
     areolesTexture = leafAreoles();
     generation++;
@@ -1044,7 +993,7 @@
     photoTexture = loadMaterial(window.SproutlyBarkTile, true, image => { photoStep = 1 / image.naturalWidth; });
     leafTexture = loadMaterial(window.SproutlyLeafTile, false);
     groundTexture = loadMaterial(window.SproutlyGroundTile, true);
-    shadowSize = Math.min(1536, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    shadowSize = Math.min(compact ? 768 : 1536, gl.getParameter(gl.MAX_TEXTURE_SIZE));
     crownTarget = depthTarget(Math.min(shadowSize,webGL2 && finePointer.matches ? 1024 : 512));
     shadowTexture = bakeDepth(lightVP, shadowSize, Boolean(crownTarget.framebuffer));
     shelterTexture = bakeDepth(overheadVP, 256);
@@ -1058,7 +1007,7 @@
     width = canvas.clientWidth;
     height = canvas.clientHeight;
     if (!width || !height) return;
-    density = Math.min(devicePixelRatio || 1, 1.6, Math.sqrt(1700000 / (width * height)));
+    density = Math.min(devicePixelRatio || 1, compact ? 1.15 : 1.6, Math.sqrt((compact ? 470000 : 1700000) / (width * height)));
     canvas.width = Math.max(1, Math.round(width * density));
     canvas.height = Math.max(1, Math.round(height * density));
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1073,7 +1022,7 @@
   }
 
   function publishDetail(vp, progress) {
-    const detail = !reduced && window.SproutlyTreeCamera.detail?.(progress);
+    const detail = window.SproutlyTreeCamera.detail?.(progress);
     if (!detail || detail.opacity <= .002) return clearDetail();
     const [x,y,z] = detail.anchor;
     const clip = row => vp[row]*x + vp[row+4]*y + vp[row+8]*z + vp[row+12];
@@ -1109,8 +1058,8 @@
 
   function paint(now) {
     request = 0;
-    if (document.hidden || lost) return;
-    if (!reduced && last && now-last < (changed || !arrivalDone ? 15 : 31)) return schedule();
+    if (document.hidden || guideCovered || lost) return;
+    if (!reduced && last && now-last < (compact ? 31 : changed || !arrivalDone ? 15 : 31)) return schedule();
     if (!sized) measure();
     if (!sized) return;
     const dt = last ? Math.min(.075, (now - last) / 1000) : .032;
@@ -1119,7 +1068,7 @@
     const ease = reduced ? 1 : 1 - Math.exp(-dt * 9);
     driftX += (pointerX - driftX) * ease;
     driftY += (pointerY - driftY) * ease;
-    const progress = reduced ? Math.round(chapter) : chapter, aspect = width / height;
+    const progress = reduced ? still : chapter, aspect = width / height;
     const pose = window.SproutlyTreeCamera.sample(progress, aspect, rootFraming);
     if (arrivalTime===undefined) {
       arrivalTime=now;
@@ -1139,17 +1088,15 @@
     const unfurl = reduced ? 1 : smooth(2.355,2.505,progress);
     const clock = reduced ? 0 : time, wind = reduced ? 0 : pose.wind;
     updateCrownShadow(clock,wind,crownFlex,unfurl);
-    lightRootFronts(rootTrace,rootOpacity);
     const distance = Math.hypot(...pose.eye.map((v,i) => v-pose.target[i]));
     const groveLook = reduced ? 0 : 1 - smooth(.35,.98,progress);
     const eye = [pose.eye[0]+driftX*.049*distance*groveLook,pose.eye[1]+driftY*.023*distance*groveLook,pose.eye[2]];
     const vp = multiply(perspective(pose, aspect), view(eye, pose.target, reduced ? 0 : pose.roll || 0));
-    const aperture = reduced ? 0 : pose.aperture || 0;
+    const aperture = pose.aperture || 0;
     const useLens = Boolean(lensTarget && aperture>.015);
-    const showBuried = rootOpacity>.001 && rootTrace>.01 && (useLens || hasCanvasStencil);
     gl.bindFramebuffer(gl.FRAMEBUFFER,useLens ? lensTarget.frame : null);
     gl.depthMask(true);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | (showBuried ? gl.STENCIL_BUFFER_BIT : 0));
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     gl.useProgram(floor.id);
@@ -1172,7 +1119,7 @@
     gl.uniform4fv(mesh.u.uField, section);
     gl.uniform1f(mesh.u.uChapter, progress);
     gl.uniform1f(mesh.u.uRoot, pose.rootLight);
-    gl.uniform4fv(mesh.u["uRootLamps[0]"],rootLamps);
+    gl.uniform2f(mesh.u.uTrace,rootTrace,rootOpacity);
     gl.uniform1f(mesh.u.uTexel, shadowSize ? 1 / shadowSize : 0);
     gl.uniform1f(mesh.u.uCrownTexel, 1/crownTarget.size);
     gl.activeTexture(gl.TEXTURE0);
@@ -1205,25 +1152,9 @@
     attribute(2, meshBuffers.color, 3); attribute(3, meshBuffers.material, 1, gl.UNSIGNED_BYTE);
     attribute(4, meshBuffers.surfaceUV, 2);
     attribute(5, meshBuffers.hinge, 4);
+    attribute(6, meshBuffers.rootField, 2, gl.UNSIGNED_SHORT, 0, 0, true);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-    if (showBuried) {
-      // Only earth and moss on the visible bank receive the dim impression
-      // of hidden buttresses. Tree, stones and empty sky all mask it.
-      const soil = model.ranges.soil.start, roots = model.ranges.roots.start;
-      const bytes = model.indices.BYTES_PER_ELEMENT;
-      gl.enable(gl.STENCIL_TEST);
-      gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
-      gl.stencilFunc(gl.ALWAYS,0,0xff);
-      gl.drawElements(gl.TRIANGLES,soil,indexType,0);
-      gl.stencilFunc(gl.ALWAYS,1,0xff);
-      gl.drawElements(gl.TRIANGLES,roots-soil,indexType,soil*bytes);
-      gl.stencilFunc(gl.ALWAYS,0,0xff);
-      gl.drawElements(gl.TRIANGLES,model.indices.length-roots,indexType,roots*bytes);
-      gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
-      gl.disable(gl.STENCIL_TEST);
-    } else {
-      gl.drawElements(gl.TRIANGLES, model.indices.length, indexType, 0);
-    }
+    gl.drawElements(gl.TRIANGLES, model.indices.length, indexType, 0);
 
     gl.enable(gl.BLEND);
     gl.depthMask(false);
@@ -1251,25 +1182,6 @@
       attribute(5,returnsBuffer,4,gl.FLOAT,60,44);
       gl.drawArrays(gl.POINTS, 0, returnCount);
     }
-    if (rootOpacity>.001) {
-      gl.useProgram(trail.id);
-      gl.uniformMatrix4fv(trail.u.uVP,false,vp);
-      gl.uniform2f(trail.u.uViewport,width,height);
-      gl.uniform2f(trail.u.uTrace,rootTrace,rootOpacity);
-      attribute(0,trailBuffer,3,gl.FLOAT,36,0); attribute(1,trailBuffer,3,gl.FLOAT,36,12);
-      attribute(4,trailBuffer,2,gl.FLOAT,36,24); attribute(3,trailBuffer,1,gl.FLOAT,36,32);
-      if (showBuried) {
-        gl.enable(gl.STENCIL_TEST);
-        gl.stencilFunc(gl.EQUAL,1,0xff);
-        gl.depthFunc(gl.GREATER);
-        gl.uniform1f(trail.u.uBuried,1);
-        gl.drawArrays(gl.TRIANGLE_STRIP,0,majorTrailCount);
-        gl.depthFunc(gl.LESS);
-        gl.disable(gl.STENCIL_TEST);
-      }
-      gl.uniform1f(trail.u.uBuried,0);
-      gl.drawArrays(gl.TRIANGLE_STRIP,0,trailCount);
-    }
     if (useLens) develop(pose.focusDepth || distance,aperture);
     gl.depthMask(true);
     if (!ready) {
@@ -1284,7 +1196,7 @@
     if (!reduced) schedule();
   }
   function schedule() {
-    if (!request && gl && !lost && !document.hidden) request = requestAnimationFrame(paint);
+    if (!request && gl && !lost && !document.hidden && !guideCovered) request = requestAnimationFrame(paint);
   }
   function stop() {
     cancelAnimationFrame(request);
@@ -1309,7 +1221,9 @@
     if (!detail || !Number.isFinite(detail.chapter)) return;
     const next = clamp(detail.chapter, 0, 3);
     const nextReduced = typeof detail.reduced === "boolean" ? detail.reduced : motion.matches;
-    const sameStillPose = reduced && nextReduced && Math.round(chapter) === Math.round(next);
+    const nextStill = detail.still ?? Math.round(next);
+    const sameStillPose = reduced && nextReduced && still === nextStill;
+    still = nextStill;
     chapter = next;
     reduced = nextReduced;
     if (sameStillPose) return;
@@ -1339,6 +1253,11 @@
   if ("ResizeObserver" in window) new ResizeObserver(resize).observe(canvas);
   motion.addEventListener("change", () => { reduced = motion.matches; invalidate(); });
   document.addEventListener("visibilitychange", () => document.hidden ? stop() : invalidate());
+  window.addEventListener("grove:guide", ({ detail }) => {
+    guideCovered = detail.visible;
+    if (guideCovered) stop();
+    else invalidate();
+  });
   window.addEventListener("pagehide", stop);
   window.addEventListener("pageshow", invalidate);
   canvas.addEventListener("webglcontextlost", event => { event.preventDefault(); arrivalDone=true; fallback(); });

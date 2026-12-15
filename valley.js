@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   "use strict";
 
   const world = document.getElementById("world");
@@ -12,7 +12,7 @@
   // Keep the far horizon in the camera's coordinate system. The close views
   // lose the landscape to humid air, then regain it from the opposite bearing.
   function light({detail}) {
-    const p = detail.reduced ? Math.round(detail.chapter) : detail.chapter;
+    const p = detail.reduced ? (detail.still ?? Math.round(detail.chapter)) : detail.chapter;
     const pose = window.SproutlyTreeCamera.sample(p, innerWidth/innerHeight);
     const x=pose.eye[0]-pose.target[0], y=pose.eye[1]-pose.target[1], z=pose.eye[2]-pose.target[2];
     const heading=Math.atan2(x,z), elevation=y/Math.hypot(x,y,z);

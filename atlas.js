@@ -3,7 +3,16 @@
 
   const chapters = Array.from(document.querySelectorAll("main .chapter"));
   const navigation = document.querySelectorAll(".desktop-nav a, .ticks a, .index-links a");
-  const names = ["The grove", "Tree record", "Ecosystem", "Impact"];
+  const names = ["The plot", "Field record", "Living soil", "Impact"];
+  const spreads = chapters.map(section => section.querySelector(".spread"));
+  const notes = Array.from(document.querySelectorAll(".field-note"), element => {
+    const pose = Number(element.dataset.pose);
+    element.style.setProperty("--stop", (pose % 1) * 100 + "%");
+    return { element, pose, start: Number(element.dataset.start), end: Number(element.dataset.end) };
+  });
+  const guide = document.querySelector("#field-guide");
+  const instruments = document.querySelector(".instrument");
+  let staged = false, inGuide = false, guideCoversScene = false, lastTraceTime = -1, lastReduced = null;
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const chapterNumber = document.querySelector("#chapter-number");
   const chapterName = document.querySelector("#chapter-name");
@@ -31,9 +40,9 @@
     if (position === undefined || motion.matches) position = target;
     else position += (target - position) * (1 - Math.exp(-dt / 78));
     if (Math.abs(target - position) < .0004) position = target;
-    showChapter(position);
+    const still = showChapter(position);
     window.dispatchEvent(new CustomEvent("grove:frame", {
-      detail: { chapter: position, reduced: motion.matches }
+      detail: { chapter: position, reduced: motion.matches, still }
     }));
     if (position !== target) cameraFrame = requestAnimationFrame(scrub);
     else lastTime = 0;
@@ -50,70 +59,65 @@
   }
   function paintChapter() {
     pending = 0;
+    const guideTop = guide.getBoundingClientRect().top;
+    const readingGuide = guideTop <= window.innerHeight * .52;
+    const covered = guideTop <= 2;
+    if (guideCoversScene !== covered) {
+      guideCoversScene = covered;
+      window.dispatchEvent(new CustomEvent("grove:guide", { detail: { visible: covered } }));
+    }
+    if (inGuide !== readingGuide) {
+      inGuide = readingGuide;
+      root.classList.toggle("in-guide", inGuide);
+      instruments.inert = inGuide;
+      active = -1;
+    }
     target = progressAtScroll();
     if (!cameraFrame) cameraFrame = requestAnimationFrame(scrub);
   }
 
   function showChapter(progress) {
-    const chapter = motion.matches ? Math.round(progress) : progress;
-    const exposure = ease((chapter - 1.64) / .18) * (1 - ease((chapter - 2.23) / .14));
-    const exposureChanged = exposure !== rootExposure;
-    rootExposure = exposure;
-    if (manualTrace && (chapter < 1.64 || chapter > 2.37)) {
-      manualTrace = false;
-      pauseTrace();
-      setTrace(0, false);
-    } else if (playFrame && (progress < 1.82 || progress > 2.22)) {
-      pauseTrace();
-    }
-    if (!manualTrace) {
-      const following = !motion.matches && progress > 2 && progress < 2.37;
-      const time = following ? clamp((progress - 2) / .29) : 0;
-      if (following !== isTracing || time !== traceTime) setTrace(time, following);
-    } else if (exposureChanged) setTrace(traceTime);
+    updateRootLight(progress);
+    // Each macro has its own reading stop between the four chapter openings.
     const current = Math.round(progress);
+    let still = current;
+    for (const note of notes) {
+      const visible = progress >= note.start && progress < note.end;
+      if (visible) still = note.pose;
+      note.element.classList.toggle("on-screen", visible && !inGuide);
+      note.element.inert = staged && (!visible || inGuide);
+    }
     chapters.forEach((section, index) => {
-      const staged = section.classList.contains("staged-chapter");
-      const travel = progress - index;
-      const depart = travel > 0;
-      const ink = staged ? (motion.matches ? Number(index === current)
-        : ease(depart ? (.34-travel)/.20 : (.32+travel)/.21)) : 1;
-      const title = staged && !motion.matches ? ease(depart ? (.32-travel)/.15 : (.31+travel)/.15) : 1;
-      const inactive = staged && ink < .015;
-      // Keep tall or zoomed layouts in document flow so every control is reachable.
-      section.inert = inactive;
-      section.classList.toggle("between-scenes", inactive);
-      section.style.setProperty("--chapter-ink",ink.toFixed(3));
-      section.style.setProperty("--line-travel",((depart ? -1 : 1)*(1-title)*88).toFixed(2)+"%");
-      section.style.setProperty("--copy-travel",((depart ? -1 : 1)*(1-ink)*19).toFixed(2)+"px");
-      ticks[index].style.setProperty("--tick-progress",clamp(progress-index).toFixed(3));
+      const distance = progress - index;
+      const visible = !inGuide && distance >= -.24 && (distance < .22 || index === chapters.length - 1);
+      spreads[index].inert = staged && !visible;
+      section.classList.toggle("between-scenes", staged && !visible);
+      ticks[index].style.setProperty("--tick-progress", clamp(progress-index).toFixed(3));
     });
-    if (active === current) return;
+    if (active === current) return still;
     active = current;
     chapterNumber.textContent = String(current + 1).padStart(2, "0");
     chapterName.textContent = names[current];
     navigation.forEach(link => {
-      if (link.hash === "#" + chapters[current].id) link.setAttribute("aria-current", "location");
+      if (link.hash === (inGuide ? "#field-guide" : "#" + chapters[current].id)) link.setAttribute("aria-current", "location");
       else link.removeAttribute("aria-current");
     });
     const last = current === chapters.length - 1;
-    advance.href = "#" + chapters[last ? 0 : current + 1].id;
-    advanceLabel.textContent = last ? "Back to the grove" : "Scroll to explore";
-    advance.setAttribute("aria-label", last ? "Back to the grove" : "Continue to " + names[current + 1]);
+    advance.href = last ? "#field-guide" : "#" + chapters[current + 1].id;
+    advanceLabel.textContent = last ? "Explore the field guide" : "Scroll to explore";
+    advance.setAttribute("aria-label", last ? "Explore the field guide" : "Continue to " + names[current + 1]);
     advance.querySelector("use").setAttribute("href", last ? "#icon-compass" : "#icon-mouse");
+    return still;
   }
 
   function onScroll() {
     if (!pending) pending = requestAnimationFrame(paintChapter);
   }
   function measure() {
+    staged = spreads.every(spread => spread.offsetHeight <= window.innerHeight + 2);
+    root.classList.toggle("atlas-stage", staged);
+    chapters.forEach(section => section.classList.toggle("staged-chapter", staged));
     offsets = chapters.map(section => section.offsetTop);
-    const fits = chapters.map(section => section.querySelector(".spread").offsetHeight <= window.innerHeight + 2);
-    chapters.forEach((section, i) => {
-      section.classList.toggle("staged-chapter", fits[i]);
-      section.classList.toggle("reading-chapter", !fits[i]);
-    });
-    root.classList.toggle("atlas-stage", fits.every(Boolean));
     onScroll();
   }
   window.addEventListener("scroll", onScroll, { passive: true });
@@ -122,7 +126,6 @@
     // Let the browser land on a shared chapter before easing later navigation.
     position = undefined;
     measure();
-    requestAnimationFrame(() => root.classList.add("atlas-navigable"));
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) measure(); });
   motion.addEventListener("change", onScroll);
@@ -152,19 +155,44 @@
       }
     });
   });
-  document.querySelectorAll(".index-links a, [data-jump]").forEach(link => {
-    link.addEventListener("click", () => link.closest("dialog").close());
+  document.addEventListener("click", event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link || link.classList.contains("skip") || event.defaultPrevented || event.button !== 0 ||
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const destination = document.getElementById(link.hash.slice(1));
+    if (!destination) return;
+    event.preventDefault();
+    link.closest("dialog")?.close();
+    if (location.hash !== link.hash) history.pushState(null, "", link.hash);
+    // A second destination can be chosen while the first trip is still moving.
+    window.scrollTo({ top: window.scrollY, behavior: "instant" });
+    const top = destination.getBoundingClientRect().top + window.scrollY;
+    window.scrollTo({ top, behavior: motion.matches ? "instant" : "smooth" });
+    if (event.detail === 0) {
+      const focusDestination = () => {
+        if (location.hash !== link.hash) return;
+        destination.tabIndex = -1;
+        destination.focus({ preventScroll: true });
+      };
+      if (motion.matches || Math.abs(top - window.scrollY) < 2) focusDestination();
+      else window.addEventListener("scrollend", focusDestination, { once: true });
+    }
   });
 
   const pin = document.querySelector(".tree-pin");
   const callout = document.getElementById("field-callout");
   const partName = callout.querySelector("span");
+  let labelWidth = 0;
+  window.addEventListener("resize", () => { labelWidth = 0; }, { passive: true });
   window.addEventListener("grove:detail", ({detail}) => {
     const {name, x, y, opacity} = detail;
     callout.hidden = !opacity || x < 16 || x > innerWidth-16 || y < 82 || y > innerHeight-80;
     if (callout.hidden) return;
-    if (partName.textContent !== name) partName.textContent = name;
-    callout.classList.toggle("to-left",x > innerWidth*.60);
+    if (partName.textContent !== name || !labelWidth) {
+      partName.textContent = name;
+      labelWidth = partName.offsetWidth;
+    }
+    callout.classList.toggle("to-left", x + labelWidth + 36 > innerWidth);
     callout.style.transform = "translate3d("+x.toFixed(2)+"px,"+y.toFixed(2)+"px,0)";
     callout.style.opacity = opacity.toFixed(3);
   });
@@ -176,85 +204,18 @@
     }
   });
 
-  const range = document.getElementById("root-range");
-  const landmark = document.getElementById("root-landmark");
-  const play = document.getElementById("root-play");
-  const playIcon = play.querySelector("use");
-  let traceTime = 0, rootExposure = 0, isTracing = false, manualTrace = false, playFrame = 0;
-  let stations;
-  function landmarks() {
-    if (!stations) {
-      const paths = window.SproutlyTreeModel.create().rootNetwork.paths;
-      const onset = kind => Math.min(...paths.filter(path => path.kind === kind)
-        .map(path => path.start));
-      stations = [[0,"Root collar"],[.05,"Buttresses"],[onset("lateral"),"Lateral roots"],
-        [onset("feeder"),"Feeder roots"],[onset("hair"),"Root hairs"],[1,"Full network"]];
-    }
-    return stations;
-  }
-  function updatePlay() {
-    let label = traceTime > 0 ? "Resume root network animation" : "Play root network animation";
-    if (motion.matches) label = traceTime >= 1 ? "Return to root collar" : "Next root network stage";
-    else if (playFrame) label = "Pause root network animation";
-    else if (traceTime >= 1) label = "Replay root network animation";
-    if (play.title === label) return;
-    play.setAttribute("aria-label", label);
-    play.title = label;
-    playIcon.setAttribute("href", playFrame ? "#icon-pause" : traceTime >= 1 ? "#icon-replay" : "#icon-play");
-  }
-  function setTrace(time, active = true) {
-    traceTime = clamp(time);
-    isTracing = active;
-    // Leave the complete network on screen before the light recedes. The
-    // camera settles at the collar in time for a continuous replay.
-    const value = motion.matches ? traceTime : ease((traceTime - .025) / .745);
-    const release = motion.matches ? 0 : ease((traceTime - .85) / .15);
-    const opacity = motion.matches ? 1 : ease(traceTime / .11) * (1 - release);
-    const framing = value * (motion.matches ? 1 : 1 - ease((traceTime - .84) / .16));
-    const percent = Math.round(100 * traceTime);
-    let name = landmarks().filter(([at]) => value >= at).at(-1)[1];
-    if (release > 0) name = traceTime === 1 ? "Trace complete" : "Fading out";
-    if (landmark.textContent !== name) landmark.textContent = name;
-    if (range.valueAsNumber !== percent) range.value = percent;
-    range.style.setProperty("--traced", percent + "%");
-    range.setAttribute("aria-valuetext", name + ", " + percent + "%");
+  function updateRootLight(progress) {
+    const reduced = motion.matches;
+    const time = clamp((progress - 1.98) / .40);
+    const active = time > 0 && time < 1;
+    if (time === lastTraceTime && reduced === lastReduced) return;
+    lastTraceTime = time;
+    lastReduced = reduced;
+    const value = reduced ? 1 : ease((time - .035) / .71);
+    const opacity = reduced ? .52 : ease(time / .24) * ease((1 - time) / .29);
+    const framing = reduced ? 0 : value * ease((1 - time) / .27);
     window.dispatchEvent(new CustomEvent("grove:root-trace", {
-      detail: { value, active, framing, opacity: active ? opacity * (manualTrace ? rootExposure : 1) : 0 }
+      detail: { active, value, opacity: active ? opacity : 0, framing: active ? framing : 0 }
     }));
-    if (!playFrame) updatePlay();
   }
-  function pauseTrace() {
-    cancelAnimationFrame(playFrame);
-    playFrame = 0;
-    updatePlay();
-  }
-  range.addEventListener("input", () => {
-    manualTrace = true;
-    pauseTrace();
-    setTrace(range.valueAsNumber / 100);
-  });
-  play.addEventListener("click", () => {
-    manualTrace = true;
-    if (playFrame) return pauseTrace();
-    if (motion.matches) {
-      const next = landmarks().find(([at]) => at > traceTime);
-      return setTrace(next ? next[0] : 0);
-    }
-    if (traceTime >= 1) setTrace(0);
-    const initial = traceTime, started = performance.now();
-    function advanceTrace(now) {
-      setTrace(initial + (now - started) / 10800);
-      if (traceTime < 1) playFrame = requestAnimationFrame(advanceTrace);
-      else pauseTrace();
-    }
-    playFrame = requestAnimationFrame(advanceTrace);
-    updatePlay();
-  });
-  motion.addEventListener("change", () => {
-    pauseTrace();
-    if (manualTrace) setTrace(traceTime);
-  });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) pauseTrace(); });
-  document.addEventListener("toggle", event => { if (event.target.matches("dialog[open]")) pauseTrace(); }, true);
-  updatePlay();
 })();
