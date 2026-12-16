@@ -40,9 +40,11 @@
   const root = document.documentElement;
   const clamp = value => Math.max(0,Math.min(1,value));
   const ease = value => { const t = clamp(value); return t*t*(3-2*t); };
-  let offsets = [];
+  let offsets = [], readingStops = [];
+  let labelWidth = 0;
+  const portrait = matchMedia("(max-aspect-ratio: 10/9)");
   let active = -1;
-  let lastTravel = -1, lastHeight = 0;
+  let lastTravel = -1, lastHeight = 0, mastHeight = 0;
   let pending = 0;
   let position;
   let velocity = 0;
@@ -84,6 +86,16 @@
 
   function progressAtScroll() {
     const y = Math.max(0, window.scrollY);
+    if (readingStops.length) {
+      const next = readingStops.findIndex(stop => stop.y > y);
+      if (next < 0) return readingStops[readingStops.length - 1].pose;
+      if (next === 0) return 0;
+      const a = readingStops[next - 1], b = readingStops[next];
+      const fraction = clamp((y - a.y) / (b.y - a.y));
+      // Give the reader time with the current specimen before moving to the next.
+      const t = ease((fraction - .24) / .76);
+      return a.pose + (b.pose - a.pose) * t;
+    }
     let start = offsets.length - 1;
     while (start > 0 && y < offsets[start]) start--;
     // The camera arrives when the next chapter's text occupies the viewport.
@@ -130,7 +142,7 @@
   function showChapter(progress) {
     updateRootLight(progress);
     // Each macro has its own reading stop between the four chapter openings.
-    const current = Math.round(progress);
+    const current = portrait.matches ? Math.floor(progress + .24) : Math.round(progress);
     let still = current;
     for (const note of notes) {
       const visible = progress >= note.start && progress < note.end;
@@ -176,19 +188,45 @@
     if (!pending) pending = requestAnimationFrame(paintChapter);
   }
   function measure() {
+    const wasStaged = staged;
+    const anchored = notes.find(note => "#" + note.element.id === location.hash);
+    const previousStop = anchored && readingStops.find(stop => stop.pose === anchored.pose);
+    const wasAtNote = previousStop && Math.abs(window.scrollY - previousStop.y) <= 2;
+    // Measure the pinned composition without the extra reading space of the flow layout.
+    root.classList.add("measuring-spreads");
     staged = spreads.every(spread => spread.offsetHeight <= window.innerHeight + 2);
+    root.classList.remove("measuring-spreads");
     root.classList.toggle("atlas-stage", staged);
     chapters.forEach(section => section.classList.toggle("staged-chapter", staged));
     offsets = chapters.map(section => section.offsetTop);
-    impact.style.setProperty("--mast-height", mast.offsetHeight + "px");
+    readingStops = !staged && portrait.matches
+      ? [...chapters.map((element, pose) => ({ element, pose })), ...notes]
+        .map(({ element, pose }) => ({ y: window.scrollY + element.getBoundingClientRect().top, pose }))
+        .sort((a, b) => a.y - b.y)
+      : [];
+    labelWidth = 0;
+    mastHeight = mast.offsetHeight;
+    impact.style.setProperty("--mast-height", mastHeight + "px");
+    if (wasAtNote) anchored.element.scrollIntoView({ block: "start", behavior: "instant" });
+    if (wasStaged !== staged || position === undefined) {
+      position = target = progressAtScroll();
+      velocity = 0;
+      showChapter(position);
+    }
     onScroll();
   }
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", measure, { passive: true });
-  window.addEventListener("pageshow", () => {
+  window.addEventListener("pageshow", event => {
     // Let the browser land on a shared chapter before easing later navigation.
     position = undefined;
     measure();
+    const note = notes.find(item => "#" + item.element.id === location.hash);
+    if (note && !event.persisted && performance.getEntriesByType("navigation")[0]?.type === "navigate") {
+      note.element.scrollIntoView({ block: "start", behavior: "instant" });
+      position = target = progressAtScroll();
+      showChapter(position);
+    }
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) measure(); });
   motion.addEventListener("change", onScroll);
@@ -252,11 +290,11 @@
   const pin = document.querySelector(".tree-pin");
   const callout = document.getElementById("field-callout");
   const partName = callout.querySelector("span");
-  let labelWidth = 0;
-  window.addEventListener("resize", () => { labelWidth = 0; }, { passive: true });
+  if ("ResizeObserver" in window) new ResizeObserver(() => { labelWidth = 0; }).observe(partName);
   window.addEventListener("grove:detail", ({detail}) => {
     const {name, x, y, opacity} = detail;
-    callout.hidden = !opacity || x < 16 || x > innerWidth-16 || y < 82 || y > innerHeight-80;
+    const labelFloor = portrait.matches ? innerHeight * .46 : innerHeight - 80;
+    callout.hidden = !opacity || x < 16 || x > innerWidth-16 || y < mastHeight + 28 || y > labelFloor;
     if (callout.hidden) return;
     if (partName.textContent !== name || !labelWidth) {
       partName.textContent = name;

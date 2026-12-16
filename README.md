@@ -14,7 +14,7 @@ npm start
 
 ## Public homepage
 
-The canonical URL is [sproutlyrwa.com](https://sproutlyrwa.com/). At cutover, route the homepage to this project and serve its local scripts, styles and assets. Keep the existing site serving its other paths, including the planting, technology, transparency and contact pages. The header and social preview use the lowercase Canopy dashboard wordmark and raised spark. The tab icon comes from the same dashboard.
+The public demo uses [sproutly-landing-demo.vercel.app](https://sproutly-landing-demo.vercel.app/) for its canonical and sharing URLs. When the homepage moves to sproutlyrwa.com, change the origins of the canonical link, og:url, og:image and twitter:image together in index.html. Serve the new card at that URL along with the local scripts, styles and assets. Keep the existing site serving its other paths, including the planting, technology, transparency and contact pages. The header and social preview use the lowercase Canopy dashboard wordmark and raised spark. The tab icon comes from the same dashboard.
 
 The hero links directly to the cooperative’s planting program. The field guide also links to the NFTree marketplace, the public planting model and the project registry. Visitors can reach these destinations without running JavaScript. [Planting program](https://my.climate-cooperative.com/) · [NFTree marketplace](https://dashboard.sproutlyrwa.com/marketplace)
 

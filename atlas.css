@@ -111,7 +111,7 @@ h1, h2, h3, p, dl, dd { margin: 0; }
   mask-image: linear-gradient(to bottom, transparent var(--text-edge), #000 calc(var(--text-edge) + 1.5rem));
 }
 
-.staged-chapter.between-scenes .spread { visibility: hidden; }
+.staged-chapter.between-scenes .spread, .staged-chapter:not(.between-scenes) .spread:not([data-passage="here"]) { visibility: hidden; }
 .between-scenes .spread { pointer-events: none; }
 .copy { position: relative; z-index: 1; max-width: 39rem; }
 .copy .line { display: block; overflow: clip; padding: .09em .09em .12em 0; margin: -.09em -.09em -.12em 0; }
@@ -200,6 +200,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .destinations span { margin-top: .2rem; color: var(--mist); font-size: .9rem; }
 .destinations .icon { position: absolute; right: 0; top: 1rem; }
 .record-stages { margin-bottom: 1rem; }
+.record-example { margin-block: .9rem .25rem; }
 .record-stages details { border-top: 1px solid var(--line); }
 .record-stages summary { position: relative; list-style: none; cursor: pointer; padding: .85rem 1.4rem .85rem 0; font-weight: 500; }
 .record-stages summary::-webkit-details-marker { display: none; }
@@ -233,10 +234,9 @@ body:has(dialog[open]) { overflow: hidden; }
   }
   #world::after { display: none; }
   #world .world-shade { opacity: 1; }
-  .atlas-stage #world .world-shade { opacity: var(--mobile-ink,1); }
   .chapter, .chapter#record { min-height: 132svh; }
   .chapter#ecosystem { min-height: 140svh; }
-  .spread { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 1rem; min-height: 100svh; padding: max(46svh, 13.5rem) var(--gutter) calc(5.2rem + env(safe-area-inset-bottom)); }
+  .spread { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 1rem; min-height: 100svh; padding: max(35svh, 9rem) var(--gutter) calc(5.2rem + env(safe-area-inset-bottom)); }
   .copy { max-width: 30rem; }
   .copy h1, .copy h2 { font-size: clamp(3.4rem, 13.3vw, 5.3rem); line-height: .99; }
   .eyebrow { font-size: .69rem; margin-bottom: .72rem; }
@@ -246,7 +246,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .tree-pin { left: clamp(.4rem, calc(var(--pin-x, 55vw) - 1.5rem), calc(100% - 3.4rem)); top: calc(var(--pin-y, 31vh) - 1.5rem); }
   .pin-target { width: 2.2rem; height: 2.2rem; }
   .metrics { padding: .7rem 0; margin: .9rem 0 1rem; }
-  #impact .spread { padding-top: max(31svh, 8rem); }
+  #impact .spread { padding-top: max(21svh, 6rem); }
   #impact .copy h2 .line { display: inline-block; vertical-align: bottom; padding: 0; margin: 0; }
   .metrics dd { font-size: 1.75rem; }
   .instrument { height: calc(3.6rem + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); }
@@ -322,8 +322,43 @@ body:has(dialog[open]) { overflow: hidden; }
 @media (scripting: none) { .mast { background-color: #122a20; } }
 @media (max-width: 920px) { .guide-entries { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-aspect-ratio: 10/9) {
-  .staged-chapter .note-copy { width: auto; max-width: 27rem; left: var(--gutter); right: var(--gutter); bottom: max(14svh,5.5rem); }
-  .staged-chapter .note-copy::before { inset: -2.6rem calc(-1 * var(--gutter)); background: #0c211bc9; }
+  .staged-chapter .note-copy { width: auto; max-width: 27rem; left: var(--gutter); right: var(--gutter); bottom: max(9svh, calc(4.6rem + env(safe-area-inset-bottom))); }
+  .staged-chapter .note-copy::before { content: none; }
+  .tree-pin .pin-label { display: none; }
+  /* Short screens and larger type read in document flow. The upper viewport
+     stays with the specimen while each caption passes below it. */
+  html:not(.atlas-stage) body { background: var(--night); }
+  html:not(.atlas-stage) #world {
+    z-index: 2;
+    mask-image: linear-gradient(to bottom, #000 0 40%, transparent 52%);
+  }
+  .chapter:not(.staged-chapter) .field-note {
+    min-height: 92svh; padding: 52svh var(--gutter) 4.75rem;
+    background: transparent;
+  }
+  html:not(.measuring-spreads) .chapter:not(.staged-chapter) .spread,
+  html:not(.measuring-spreads) #impact:not(.staged-chapter) .spread { padding-top: 52svh; }
+  .chapter:not(.staged-chapter) .copy, .note-copy, .guide { overflow-wrap: anywhere; }
+  html:not(.atlas-stage) .chapter:focus-within .copy :is(button,a) { scroll-margin-block-start: 54svh; }
+  .mast { column-gap: clamp(4px, 1.6vw, 14px); }
+  .mast .wordmark { font-size: min(1.85rem, 8.1vw); }
+  .mast .dashboard { font-size: min(.76rem, 3.4vw); padding-inline: min(.78rem, 3vw); }
+  .mast .menu { width: min(2.55rem, 11vw); }
+  .chapter-dial { min-width: 0; }
+  .sheet, .guide-head, .guide-entries article { min-width: 0; }
+  .sheet a, .copy .text-link { max-width: 100%; }
+  html:not(.atlas-stage) .instrument {
+    grid-template-columns: 36px minmax(0, 1fr) 44px;
+    padding-inline: 14px; column-gap: 4px; background: var(--night);
+  }
+  html:not(.atlas-stage) .instrument::after {
+    content: ""; position: absolute; inset: auto 0 100%; height: .7rem;
+    pointer-events: none; background: linear-gradient(transparent, var(--night));
+  }
+  html:not(.atlas-stage) .instrument :is(.sound,.advance) { width: 100%; justify-content: center; }
+  html:not(.atlas-stage) .chapter-dial { justify-content: center; gap: 4px; }
+  html:not(.atlas-stage) .ticks a { width: 24px; }
+  html:not(.atlas-stage) #sound-label { display: none; }
 }
 @media (max-width: 620px) {
   .guide-head { display: block; } .guide-head > p { margin-top: 1rem; }
